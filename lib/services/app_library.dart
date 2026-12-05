@@ -28,6 +28,38 @@ class LibraryAppStatus {
   final AppDetails? details;
   final bool updateCheckFailed;
   final List<AppDownloadStatus> installations;
+
+  LibraryAppStatus retainingRelease(LibraryAppStatus? previous) {
+    if (details != null || previous == null) return this;
+    return LibraryAppStatus(
+      local,
+      installations: installations,
+      details: previous.details,
+      updateCheckFailed: updateCheckFailed || previous.updateCheckFailed,
+    );
+  }
+
+  Future<LibraryAppStatus> checkRelease(
+    CatalogRepository repository,
+    CatalogApp app, {
+    required bool refresh,
+  }) async {
+    AppDetails? latest = details;
+    bool failed;
+    try {
+      final snapshot = await repository.detail(app, refresh: refresh);
+      latest = snapshot.details;
+      failed = snapshot.refreshFailed;
+    } catch (_) {
+      failed = true;
+    }
+    return LibraryAppStatus(
+      local,
+      installations: installations,
+      details: latest,
+      updateCheckFailed: failed,
+    );
+  }
 }
 
 class LibraryStatusResult {
@@ -41,8 +73,8 @@ class LibraryStatusResult {
   final Map<String, AppDownloadStatus?> androidPackages;
 }
 
-/// Check local identities first. Only confirmed local applications need detail
-/// HTML, with at most four checks in flight and no release-history prefetch.
+/// Automatic checks read details for confirmed installations. A user may also
+/// request the public version of the app currently open in management.
 Future<LibraryStatusResult> readLibraryStatus({
   required List<CatalogApp> apps,
   required CatalogRepository repository,
@@ -50,12 +82,16 @@ Future<LibraryStatusResult> readLibraryStatus({
   required String? platform,
   required bool Function() isCurrent,
   bool refresh = false,
+  String? requestedAppKey,
   Iterable<String> knownAndroidPackages = const [],
 }) async {
   final candidates = apps
       .where(
         (app) =>
-            app.isClient && !app.withdrawn && app.platforms.contains(platform),
+            platform != null &&
+            app.isClient &&
+            !app.withdrawn &&
+            (app.platforms.contains(platform) || app.key == requestedAppKey),
       )
       .toList();
   if (candidates.isNotEmpty &&
@@ -117,30 +153,25 @@ Future<LibraryStatusResult> readLibraryStatus({
             : const AppDownloadStatus();
       }
       local ??= installations.firstOrNull;
-      if (local == null || !local.isInstalled && installations.isEmpty) {
-        continue;
+      final requested = app.key == requestedAppKey;
+      if (local?.isInstalled != true && installations.isEmpty) {
+        if (!requested) continue;
+        // A downloaded package version is never the running version.
+        local = null;
       }
-      AppDetails? details;
-      var checkFailed = false;
-      if (local.version != null) {
-        try {
-          final snapshot = await repository.detail(app, refresh: refresh);
-          details = snapshot.details;
-          failed = failed || snapshot.refreshFailed;
-          checkFailed = snapshot.refreshFailed;
-        } catch (_) {
-          failed = true;
-          checkFailed = true;
-        }
-      }
-      if (isCurrent()) {
-        statuses[app.key] = LibraryAppStatus(
-          local,
-          details: details,
-          updateCheckFailed: checkFailed,
-          installations: installations,
+      var status = LibraryAppStatus(
+        local ?? const AppDownloadStatus(),
+        installations: installations,
+      );
+      if (requested || local?.version != null) {
+        status = await status.checkRelease(
+          repository,
+          app,
+          refresh: requested || refresh && requestedAppKey == null,
         );
+        failed = failed || status.updateCheckFailed;
       }
+      if (isCurrent()) statuses[app.key] = status;
     }
   }
 
@@ -234,7 +265,9 @@ class LibraryItem {
 
   bool get isInstalled => installations.isNotEmpty;
   String? get updateVersion {
-    if (installations.length != 1) return null;
+    if (status?.updateCheckFailed == true || installations.length != 1) {
+      return null;
+    }
     final local = status?.local.comparableVersion;
     final detail = status?.details;
     final available = platform == null
@@ -396,7 +429,10 @@ List<LibraryItem> libraryItems({
   }
   for (final entry in statuses.entries) {
     final app = catalog[entry.key];
-    if (app == null) continue;
+    if (app == null ||
+        !entry.value.local.isInstalled && entry.value.installations.isEmpty) {
+      continue;
+    }
     groups.putIfAbsent(
       entry.key,
       () => LibraryItem(

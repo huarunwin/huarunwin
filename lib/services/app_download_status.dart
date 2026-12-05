@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import '../data/models.dart';
+import 'download_platform.dart';
 import 'downloads.dart';
 import 'installed_apps.dart';
+import 'mac_downloads.dart';
 
 /// A local application or a completed package, never a system handoff result.
 class AppDownloadStatus {
@@ -92,6 +94,44 @@ List<DownloadTask> appDownloadTasks(
                   task.appName == app.name),
     )
     .toList();
+
+Future<DownloadTask?> downloadedWindowsUpdate(
+  DownloadManager manager,
+  CatalogApp app,
+  String targetVersion,
+) async {
+  final candidates = appDownloadTasks(manager, app, 'Windows')
+      .where(
+        (task) =>
+            !task.isSelfUpdate &&
+            !task.deleting &&
+            task.canHandOff &&
+            task.url.startsWith('https://') &&
+            matchesUpdateVersion(task.version, targetVersion) &&
+            (task.sha256 == null || task.checksumVerified),
+      )
+      .toList();
+  if (candidates.isEmpty) return null;
+  final architecture = await manager.installer.architecture();
+  DownloadTask? found;
+  for (final task in candidates) {
+    final name = Uri.parse(task.url).pathSegments.lastOrNull ?? '';
+    final file = DownloadLink(
+      url: task.url,
+      label: name,
+      kind: task.kind,
+      platform: task.platform,
+      version: task.version,
+      architecture: task.architecture ?? MacDownloadResolver.architecture(name),
+    );
+    if (canInstallWindowsUpdate(file, targetVersion, architecture) &&
+        await File(task.filePath).exists()) {
+      if (found != null) return null;
+      found = task;
+    }
+  }
+  return found;
+}
 
 Future<AppDownloadStatus?> readAppDownloadStatus(
   DownloadManager manager,

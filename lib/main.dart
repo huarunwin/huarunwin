@@ -106,6 +106,7 @@ Future<void> main() async {
   await downloadCopies?.refresh(validate: false);
   final downloads = DownloadManager(
     legacyDownloads,
+    installationPreferences: Platform.isWindows ? preferences : null,
     locations: downloadLocations,
     copies: downloadCopies,
     github: github,

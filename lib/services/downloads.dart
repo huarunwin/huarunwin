@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/models.dart';
 import 'android_package.dart';
@@ -49,6 +50,7 @@ class DownloadTask {
     this.selfUpdateChannel,
     this.selfUpdateJob,
     this.platform,
+    this.architecture,
     this.state = DownloadState.queued,
     this.received = 0,
     this.total = 0,
@@ -82,7 +84,7 @@ class DownloadTask {
   }) : apkIdentities = Map.of(apkIdentities ?? const {});
   final String id, appName, url, filePath, kind;
   final String? appKey;
-  final String? platform;
+  final String? platform, architecture;
   final String? sha256, checksumSource;
   final String? version, releaseUrl;
   AndroidSigningKey? resignKey;
@@ -272,6 +274,7 @@ class DownloadTask {
     'filePath': filePath,
     'kind': kind,
     'platform': platform,
+    if (architecture != null) 'architecture': architecture,
     'createdAt': createdAt.toIso8601String(),
     'state': state.name,
     'received': received,
@@ -320,6 +323,7 @@ class DownloadTask {
       filePath: json['filePath'] as String,
       kind: json['kind'] as String,
       platform: json['platform'] as String?,
+      architecture: json['architecture'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
       state: DownloadState.values.byName(json['state'] as String),
       received: json['received'] as int? ?? 0,
@@ -722,6 +726,7 @@ class DownloadManager extends ChangeNotifier {
     this.foreground,
     this.github,
     this.loadCatalogReleases,
+    this.installationPreferences,
     bool? readAndroidMetadata,
   }) : assert(maxConcurrentDownloads > 0),
        readAndroidMetadata = readAndroidMetadata ?? Platform.isAndroid,
@@ -789,6 +794,7 @@ class DownloadManager extends ChangeNotifier {
   Directory get downloadDirectory => locations?.directory ?? directory;
   final Dio client;
   final NativeInstaller installer;
+  final SharedPreferences? installationPreferences;
   final MacDownloadResolver macResolver;
   final int maxConcurrentDownloads;
   final bool readAndroidMetadata;
@@ -797,8 +803,10 @@ class DownloadManager extends ChangeNotifier {
   int _activeDownloads = 0;
   late final installedApps = InstalledApplications(
     installer.installedApplications,
+    preferences: installationPreferences,
   );
   final Map<String, Future<void>> _running = {};
+  final _startingWindowsUpdates = <(String, String, String?, String?), Future<DownloadTask>>{};
   final List<DownloadTask> tasks = [];
   List<DownloadEntry> get entries {
     final entries = <DownloadEntry>[
@@ -1350,6 +1358,33 @@ class DownloadManager extends ChangeNotifier {
     resignPackageName: resignPackageName,
   );
 
+  Future<DownloadTask> downloadWindowsUpdate(CatalogApp app, DownloadLink link) {
+    if (runningDownloadPlatform != 'Windows' || !isWindowsInstaller(link) ||
+        link.version == null) {
+      throw const FormatException('请选择适用于 Windows 的更新安装器。');
+    }
+    final key = (app.key, link.url, link.version, link.sha256);
+    return _startingWindowsUpdates.putIfAbsent(key, () async {
+      try {
+        final task = await _download(app.name, link, appKey: app.key, windowsUpdate: true);
+        unawaited(_openWindowsUpdateAfterTransfer(task));
+        return task;
+      } finally {
+        _startingWindowsUpdates.remove(key);
+      }
+    });
+  }
+
+  Future<void> _openWindowsUpdateAfterTransfer(DownloadTask task) async {
+    // Follow this transfer only. A later retry or history restore must not launch it.
+    final transfer = _running[task.id];
+    if (transfer != null) {
+      await transfer;
+      if (task.state != DownloadState.downloaded) return;
+    }
+    if (task.canHandOff) await handOff(task);
+  }
+
   Future<DownloadTask> downloadVersion(
     DownloadTask task,
     DownloadLink link, {
@@ -1459,6 +1494,7 @@ class DownloadManager extends ChangeNotifier {
     DownloadLink link, {
     String? appKey,
     String? selfUpdateChannel,
+    bool windowsUpdate = false,
     AndroidSigningKey? resignKey,
     String? resignPackageName,
   }) async {
@@ -1484,6 +1520,11 @@ class DownloadManager extends ChangeNotifier {
                   t.appKey == null && t.appName == appName) &&
               t.url == link.url &&
               t.selfUpdateChannel == selfUpdateChannel &&
+              (!windowsUpdate ||
+                  matchesUpdateVersion(t.version, link.version) &&
+                      t.platform == link.platform &&
+                      t.kind == link.kind &&
+                      (t.busy || t.sha256 == null || t.checksumVerified)) &&
               (selfUpdateChannel == null || t.version == link.version) &&
               t.resignKey?.id == resignKey?.id &&
               t.resignPackageName == resignPackageName &&
@@ -1495,7 +1536,7 @@ class DownloadManager extends ChangeNotifier {
         )
         .firstOrNull;
     if (existing != null &&
-        (selfUpdateChannel == null ||
+        (selfUpdateChannel == null && !windowsUpdate ||
             existing.busy ||
             await File(existing.filePath).exists())) {
       return existing;
@@ -1520,6 +1561,7 @@ class DownloadManager extends ChangeNotifier {
       filePath: p.join(folder.path, fileName),
       kind: link.kind!,
       platform: link.platform,
+      architecture: link.architecture,
       createdAt: DateTime.now(),
       sha256: expectedSha256,
       checksumSource: link.checksumSource,
@@ -2033,6 +2075,28 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  Future<void> _prepareDownloadFolder(File package) async {
+    final root = locations?.managedRoot(package.path) ?? directory;
+    await root.create(recursive: true);
+    final canonicalRoot = await root.resolveSymbolicLinks();
+    final base = p.isWithin(root.path, package.path) ? root.path : canonicalRoot;
+    if (!p.isWithin(base, package.path)) {
+      throw const FileSystemException('下载文件位置无效。');
+    }
+
+    // Restored tasks can use the legacy layout. Recreate missing directories
+    // from the managed root without following redirected task folders.
+    final parts = p.split(p.relative(package.path, from: base));
+    var folder = Directory(canonicalRoot);
+    for (final name in parts.take(parts.length - 1)) {
+      folder = Directory(p.join(folder.path, name));
+      await folder.create();
+      if (!p.equals(await folder.resolveSymbolicLinks(), folder.path)) {
+        throw const FileSystemException('下载目录的位置已改变。');
+      }
+    }
+  }
+
   Future<void> _run(DownloadTask task) async {
     task._operation++;
     if (task.isSelfUpdate) task.selfUpdateJob = null;
@@ -2061,6 +2125,7 @@ class DownloadManager extends ChangeNotifier {
       await foreground?.start(_foregroundProgress);
       downloadWarning = null;
       if (!resumeResign) {
+        await _prepareDownloadFolder(File(task.filePath));
         await ResumableDownload(client, github: github).receive(
           url: task.url,
           partial: partial,
@@ -2127,6 +2192,8 @@ class DownloadManager extends ChangeNotifier {
           ? error.message ?? '重签失败，原始 APK 已保留，可以重试。'
           : task.state == DownloadState.resigning
           ? '重签失败，原始 APK 已保留，可以重试。'
+          : error is FileSystemException
+          ? '无法写入下载目录，请检查文件夹、写入权限和可用空间后重试。'
           : '下载失败，请检查网络后重试。';
     } finally {
       if (task.wantsResign && cancelToken.isCancelled) {

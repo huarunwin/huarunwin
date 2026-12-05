@@ -63,6 +63,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
   bool updateAvailable = false;
   String? updateDescription;
   AppDownloadStatus? localDownload;
+  DownloadTask? _readyUpdate;
   bool _hasCheckedStatus = false;
   int _statusRequest = 0;
   int? _lastTaskSignature;
@@ -119,6 +120,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
         oldPlatform != _localPlatform) {
       _hasCheckedStatus = false;
       localDownload = null;
+      _readyUpdate = null;
       updateAvailable = false;
       updateDescription = null;
     }
@@ -156,6 +158,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
     var available = false;
     String? description;
     AppDownloadStatus? local;
+    DownloadTask? readyUpdate;
     try {
       final platform = _localPlatform;
       if (platform == null) return;
@@ -180,6 +183,11 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
       available = true;
       description =
           '${local.isInstalled ? '本机' : '已下载'} ${local.version}，可更新至 $version';
+      if (platform == 'Windows' && local.isInstalled) {
+        readyUpdate = await downloadedWindowsUpdate(
+          widget.manager, widget.app, version,
+        );
+      }
     } catch (_) {
       // Unavailable local metadata must not prevent the normal download flow.
     } finally {
@@ -189,6 +197,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
           // keeps the previous result until both checks have finished.
           _hasCheckedStatus = true;
           localDownload = local;
+          _readyUpdate = readyUpdate;
           updateAvailable = available;
           updateDescription = description;
         });
@@ -202,6 +211,8 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
     final busy = loading || checkingStatus;
     final label = localDownload == null
         ? appDownloadLabel(widget.app)
+        : _readyUpdate != null
+        ? '安装'
         : updateAvailable
         ? '更新'
         : localDownload!.isInstalled && !localDownload!.canOpenApplication
@@ -226,6 +237,8 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
       child: FilledButton(
         onPressed: busy || label == '已安装'
             ? null
+            : _readyUpdate != null
+            ? _installReadyUpdate
             : localDownload != null && !updateAvailable
             ? _open
             : _download,
@@ -248,6 +261,31 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
       return await open();
     } finally {
       if (mounted) setState(() => _waitingForChoice = false);
+    }
+  }
+
+  Future<void> _installReadyUpdate() async {
+    final task = _readyUpdate;
+    if (task == null || loading) return;
+    setState(() => loading = true);
+    try {
+      await _checkInstalled(refresh: true);
+      if (!mounted) return;
+      if (_readyUpdate != task || !task.canHandOff || task.deleting) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('应用或安装包状态已变化，请查看当前更新操作。')),
+        );
+        return;
+      }
+      await widget.manager.handOff(task);
+      if (!mounted) return;
+      if (task.error != null || task.state == DownloadState.handedOff) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(task.error ?? '已打开 Windows 安装器，请在系统窗口完成更新。')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -323,9 +361,10 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
     required String title,
     required List<_DownloadChoice<T>> choices,
     T? initialValue,
+    bool selectFirst = true,
     String? description,
   }) {
-    var selected = initialValue ?? choices.first.value;
+    var selected = initialValue ?? (selectFirst ? choices.first.value : null);
     return _showChoice(
       () => showAdaptiveForm<T>(
         context: context,
@@ -393,7 +432,9 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
               actions: DialogActionsRow(
                 confirmLabel: '确认',
                 onCancel: () => Navigator.pop(context),
-                onConfirm: () => Navigator.pop(context, selected),
+                onConfirm: selected == null
+                    ? null
+                    : () => Navigator.pop(context, selected),
               ),
             );
           },
@@ -444,6 +485,10 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
   }
 
   Future<void> _download() async {
+    final installedVersion =
+        updateAvailable && localDownload?.isInstalled == true
+        ? localDownload?.comparableVersion
+        : null;
     setState(() => loading = true);
     AppDetails? detail;
     try {
@@ -462,6 +507,12 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
           ) ??
           await _choosePlatform(detail);
       if (!mounted || target == null) return;
+      final publishedVersion = detail.versionForPlatform(target);
+      final updateVersion = running == 'Windows' && target == running &&
+              installedVersion != null && publishedVersion != null &&
+              hasNewerVersion(installedVersion, publishedVersion)
+          ? publishedVersion
+          : null;
       String? architecture;
       LinuxSystemInfo? linux;
       if (target == 'Linux' && running == target) {
@@ -525,6 +576,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
             context: context,
             builder: (context) => ReleaseDownloadDialog(
               appName: downloadApp.name,
+              windowsUpdateVersion: updateVersion,
               source: source,
               resolver: GitHubReleaseResolver(
                 widget.manager.macResolver,
@@ -562,6 +614,8 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
             selection.resource!,
             target,
             running,
+            windowsUpdateVersion: updateVersion,
+            architecture: architecture,
             resignKey: selection.resignKey,
             resignPackageName: selection.resignPackageName,
           );
@@ -602,9 +656,12 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
           );
         }
         final selected = await _chooseDownload<Object>(
-          title: '下载 ${detail.app.name} · ${downloadPlatformLabel(target)}',
+          title: '${updateVersion == null ? '下载' : '更新'} ${detail.app.name} · ${downloadPlatformLabel(target)}',
           initialValue: recommendation,
-          description: linux == null
+          selectFirst: target != 'Windows',
+          description: updateVersion != null
+              ? '本机适用的新版安装器下载完成后将自动打开。'
+              : linux == null
               ? null
               : [
                   if (linux.distribution != null) linux.distribution!,
@@ -637,7 +694,11 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
         }
         package = selected as DownloadLink;
       }
-      await _startDownload(detail, package, target, running);
+      await _startDownload(
+        detail, package, target, running,
+        windowsUpdateVersion: updateVersion,
+        architecture: architecture,
+      );
     } catch (error) {
       if (!mounted) return;
       final fallback =
@@ -674,6 +735,8 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
     DownloadLink package,
     String target,
     String? running, {
+    String? windowsUpdateVersion,
+    String? architecture,
     AndroidSigningKey? resignKey,
     String? resignPackageName,
   }) async {
@@ -686,26 +749,28 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
         downloadPlatform: package.platform ?? target,
       );
     } else {
-      await widget.manager.download(
-        detail.app,
-        DownloadLink(
-          url: package.url,
-          label: package.label,
-          platform: package.platform,
-          architecture: package.architecture,
-          kind: package.kind,
-          sha256: package.sha256,
-          checksumSource: package.checksumSource,
-          version:
-              package.version ??
-              (package.isPackage
-                  ? detail.versionForPlatform(package.platform ?? target)
-                  : null),
-          releaseUrl: package.releaseUrl,
-        ),
-        resignKey: resignKey,
-        resignPackageName: resignPackageName,
+      final link = DownloadLink(
+        url: package.url,
+        label: package.label,
+        platform: package.platform,
+        architecture: package.architecture,
+        kind: package.kind,
+        sha256: package.sha256,
+        checksumSource: package.checksumSource,
+        version: package.version ?? (package.isPackage
+            ? detail.versionForPlatform(package.platform ?? target)
+            : null),
+        releaseUrl: package.releaseUrl,
       );
+      if (canInstallWindowsUpdate(link, windowsUpdateVersion, architecture)) {
+        await widget.manager.downloadWindowsUpdate(detail.app, link);
+      } else {
+        await widget.manager.download(
+          detail.app, link,
+          resignKey: resignKey,
+          resignPackageName: resignPackageName,
+        );
+      }
       if (mounted) widget.onStarted();
     }
   }

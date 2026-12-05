@@ -90,6 +90,7 @@ DWORD RegistryNumber(HKEY key, const wchar_t* name) {
 
 struct RegisteredApp {
   std::wstring id, key, name, version, command;
+  std::wstring install_location, publisher;
   bool msi;
 };
 
@@ -117,6 +118,8 @@ bool RegisteredApplications(std::vector<RegisteredApp>* apps) {
         const auto name = RegistryText(key, L"DisplayName");
         const auto version = RegistryText(key, L"DisplayVersion");
         const auto command = RegistryText(key, L"UninstallString");
+        const auto location = RegistryText(key, L"InstallLocation");
+        const auto publisher = RegistryText(key, L"Publisher");
         const bool hidden = RegistryNumber(key, L"SystemComponent") == 1 ||
                             RegistryNumber(key, L"NoRemove") == 1 ||
                             !RegistryText(key, L"ParentKeyName").empty();
@@ -126,10 +129,11 @@ bool RegisteredApplications(std::vector<RegisteredApp>* apps) {
         const std::wstring scope = hive == HKEY_CURRENT_USER ? L"HKCU/" : L"HKLM/";
         // Some registry views share the same entry. Preserve distinct installs,
         // but do not present the same registration twice.
-        const auto signature = scope + key_name + L"\n" + name + L"\n" + version + L"\n" + command;
+        const auto signature = scope + key_name + L"\n" + name + L"\n" + version +
+                               L"\n" + command + L"\n" + location + L"\n" + publisher;
         if (!visited.insert(signature).second) continue;
         apps->push_back({scope + (view == KEY_WOW64_64KEY ? L"64/" : L"32/") + key_name,
-                         key_name, name, version, command, msi});
+                         key_name, name, version, command, location, publisher, msi});
       }
       RegCloseKey(parent);
     }
@@ -215,6 +219,8 @@ void Handle(const flutter::MethodCall<Value>& call,
         values.emplace_back(flutter::EncodableMap{
           {Value("uninstallId"), Value(Utf8(app.id))},
           {Value("version"), Value(Utf8(app.version))},
+          {Value("installLocation"), Value(Utf8(app.install_location))},
+          {Value("publisher"), Value(Utf8(app.publisher))},
           {Value("names"), Value(flutter::EncodableList{Value(Utf8(app.name))})}
         });
       }

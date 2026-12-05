@@ -346,6 +346,36 @@ void main() {
     },
   );
 
+  test('retry reports a blocked task directory and recovers once writable', () async {
+    client.httpClientAdapter = PackageAdapter(
+      () => ResponseBody.fromBytes([], 404),
+    );
+    final task = await manager.download(app, link);
+    await finished(manager, task);
+    final package = File(task.filePath);
+    await package.parent.delete();
+    final blocker = await File(package.parent.path).writeAsString('keep');
+    var requests = 0;
+    client.httpClientAdapter = PackageAdapter(() {
+      requests++;
+      return ResponseBody.fromBytes([1, 2, 3], 200);
+    });
+
+    await manager.retry(task);
+    expect(task.state, DownloadState.failed);
+    expect(task.error, contains('无法写入下载目录'));
+    expect(task.received, 0);
+    expect(requests, 0);
+    expect(await blocker.readAsString(), 'keep');
+
+    await blocker.delete();
+    await manager.retry(task);
+    expect(task.state, DownloadState.downloaded);
+    expect(task.error, isNull);
+    expect(requests, 1);
+    expect(await package.readAsBytes(), [1, 2, 3]);
+  });
+
   test('HTML download responses and incomplete files are rejected', () async {
     client.httpClientAdapter = PackageAdapter(
       () => ResponseBody.fromString(

@@ -162,7 +162,7 @@ class _AppUpdateDownloadPageState extends State<AppUpdateDownloadPage> {
         running: platform,
         architecture: _architecture,
         linuxPackageKind: linuxKind,
-      ).recommended(matching);
+      ).recommendedByFormat(matching);
       setState(() {
         _packages = matching;
         _selected = recommended;

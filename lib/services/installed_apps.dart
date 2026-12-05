@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/models.dart';
 
@@ -8,12 +12,15 @@ class InstalledApplication {
     this.bundleIdentifier = '',
     this.packageName,
     this.uninstallId,
+    this.installLocation = '',
+    this.publisher = '',
     required this.version,
     required this.names,
   });
 
   final String path, bundleIdentifier, version;
   final String? packageName, uninstallId;
+  final String installLocation, publisher;
   final List<String> names;
 
   factory InstalledApplication.fromMap(Map<Object?, Object?> map) =>
@@ -22,15 +29,18 @@ class InstalledApplication {
         bundleIdentifier: map['bundleIdentifier'] as String? ?? '',
         packageName: map['packageName'] as String?,
         uninstallId: map['uninstallId'] as String?,
+        installLocation: map['installLocation'] as String? ?? '',
+        publisher: map['publisher'] as String? ?? '',
         version: map['version'] as String? ?? '',
         names: List<String>.from(map['names'] as List),
       );
 }
 
 class InstalledApplications extends ChangeNotifier {
-  InstalledApplications(this.load);
+  InstalledApplications(this.load, {this.preferences});
 
   final Future<List<InstalledApplication>> Function() load;
+  final SharedPreferences? preferences;
   List<InstalledApplication>? _snapshot;
   Future<List<InstalledApplication>>? _pending;
   int _generation = 0;
@@ -82,7 +92,11 @@ class InstalledApplications extends ChangeNotifier {
       if (app.name.trim().isNotEmpty) app.name.trim().toLowerCase(),
       if (app.alias.trim().isNotEmpty) app.alias.trim().toLowerCase(),
     };
-    return (await read(refresh: refresh))
+    final snapshot = await read(refresh: refresh);
+    if (platform == 'Windows') {
+      return _findWindows(app.key, names, snapshot);
+    }
+    return snapshot
         .where(
           (candidate) =>
               (platform == 'Android'
@@ -95,6 +109,70 @@ class InstalledApplications extends ChangeNotifier {
               ),
         )
         .toList();
+  }
+
+  Future<List<InstalledApplication>> _findWindows(
+    String appKey,
+    Set<String> names,
+    List<InstalledApplication> snapshot,
+  ) async {
+    final key = 'windows.installations.$appKey';
+    final saved = preferences?.getStringList(key) ?? const <String>[];
+    final bindings = <String>[];
+    final matches = <InstalledApplication>[];
+    for (final candidate in snapshot) {
+      final id = candidate.uninstallId;
+      if (id == null || id.isEmpty) continue;
+      final nameMatches = candidate.names.any(
+        (name) => _matchesWindowsName(names, name, candidate.version),
+      );
+      if (!nameMatches && saved.isEmpty) continue;
+      final location = candidate.installLocation.trim();
+      // The directory corroborates a registration across display-name changes.
+      // It is never a launch path. Only live registrations can match.
+      final binding = p.windows.isAbsolute(location)
+          ? jsonEncode([
+              id.toLowerCase(),
+              p.windows.normalize(location).toLowerCase(),
+              candidate.publisher.trim().toLowerCase(),
+            ])
+          : null;
+      if (nameMatches || binding != null && saved.contains(binding)) {
+        matches.add(candidate);
+        if (binding != null) bindings.add(binding);
+      }
+    }
+    bindings.sort();
+    if (preferences != null &&
+        identical(_snapshot, snapshot) &&
+        !listEquals(saved, bindings)) {
+      // Registration discovery still works if the optional cache is unwritable.
+      try {
+        if (bindings.isEmpty) {
+          await preferences!.remove(key);
+        } else {
+          await preferences!.setStringList(key, bindings);
+        }
+      } on Exception {
+        // The next scan can rediscover the application from its registered name.
+      }
+    }
+    return matches;
+  }
+
+  static bool _matchesWindowsName(
+    Set<String> names,
+    String name,
+    String version,
+  ) {
+    final label = name.trim().toLowerCase();
+    if (names.contains(label)) return true;
+    final registered = version.trim().toLowerCase();
+    if (registered.isEmpty || !label.endsWith(registered)) return false;
+    if (_Version.parse(registered) == null) return false;
+    final prefix = label.substring(0, label.length - registered.length);
+    final marker = RegExp(r'\s+(?:版本\s*|version\s+|v)$').firstMatch(prefix);
+    return marker != null && names.contains(prefix.substring(0, marker.start));
   }
 }
 

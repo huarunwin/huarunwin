@@ -38,6 +38,7 @@ class ReleaseDownloadDialog extends StatefulWidget {
     required this.source,
     required this.resolver,
     required this.preferences,
+    this.windowsUpdateVersion,
     this.deviceDescription,
     this.installer,
     this.suggestedPackageName,
@@ -47,6 +48,7 @@ class ReleaseDownloadDialog extends StatefulWidget {
   final Uri source;
   final GitHubReleaseResolver resolver;
   final ReleaseDownloadPreferences preferences;
+  final String? windowsUpdateVersion;
   final String? deviceDescription;
   final NativeInstaller? installer;
   final String? suggestedPackageName;
@@ -294,10 +296,13 @@ class _ReleaseDownloadDialogState extends State<ReleaseDownloadDialog> {
         ? _resources
         : widget.preferences.packages(_resources);
     final recommended = widget.preferences.recommended(_resources);
+    final installAfterDownload = _selected != null && canInstallWindowsUpdate(
+      _selected!, widget.windowsUpdateVersion, widget.preferences.architecture,
+    );
     return PopScope(
       canPop: !_signing.busy,
       child: AdaptiveDialog(
-        title: '下载 ${widget.appName}',
+        title: '${widget.windowsUpdateVersion == null ? '下载' : '更新'} ${widget.appName}',
         scrollable: false,
         content: AbsorbPointer(
           absorbing: _signing.busy,
@@ -415,9 +420,13 @@ class _ReleaseDownloadDialogState extends State<ReleaseDownloadDialog> {
                     child: Text(
                       resources.isEmpty
                           ? '此版本暂无对应资源，可切换版本或显示全部资源。'
-                          : _selected == null
-                          ? '未找到匹配当前设备的资源，请选择其他版本或手动选择资源。'
-                          : '优先稳定版与适合当前设备的资源，确认后开始下载。',
+                          : installAfterDownload
+                          ? '下载完成后将自动打开 Windows 安装器。'
+                          : _selected != null
+                          ? '优先稳定版与适合当前设备的资源，确认后开始下载。'
+                          : widget.preferences.hasSuitableResource(_resources)
+                          ? '请选择要下载的文件，再确认下载。'
+                          : '未找到匹配当前设备的资源，请选择其他版本或手动选择资源。',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   );
@@ -477,7 +486,9 @@ class _ReleaseDownloadDialogState extends State<ReleaseDownloadDialog> {
         ),
         actions: DialogActionsRow(
           busy: _signing.busy,
-          confirmLabel: _canResign && _signing.enabled ? '下载并重签' : '确认下载',
+          confirmLabel: installAfterDownload
+              ? '更新'
+              : _canResign && _signing.enabled ? '下载并重签' : '确认下载',
           onCancel: () => Navigator.pop(context),
           onConfirm:
               _loading ||

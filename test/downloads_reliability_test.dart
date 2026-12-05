@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
+import 'package:huarunwin/services/app_download_status.dart';
 import 'package:huarunwin/services/downloads.dart';
 
 const abcSha256 =
@@ -96,6 +98,43 @@ void main() {
     kind: 'zip',
     sha256: digest,
   );
+
+  for (final valid in [true, false]) {
+    test('Windows update opens the installer once only after a valid transfer (valid=$valid)', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final opened = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(NativeInstaller.channel, (call) async {
+            if (call.method == 'architecture') return 'x64';
+            if (call.method == 'openPackage') opened.add(call.arguments['path'] as String);
+            return true;
+          });
+      final link = DownloadLink(
+        label: 'Fixture setup', url: 'https://example.com/fixture-x64-setup.exe',
+        platform: 'Windows', architecture: 'x64', kind: 'exe', version: 'v1.0',
+        sha256: valid ? abcSha256 : '0' * 64,
+      );
+      final tasks = await Future.wait([
+        manager.downloadWindowsUpdate(app, link),
+        manager.downloadWindowsUpdate(app, link),
+      ]);
+      expect(tasks.last, same(tasks.first));
+      await until(() => adapter.requests.isNotEmpty);
+      expect(opened, isEmpty);
+      adapter.finish('fixture-x64-setup.exe');
+      final task = tasks.first;
+      await until(() => task.state == (valid ? DownloadState.handedOff : DownloadState.failed));
+      expect(opened, valid ? [task.filePath] : isEmpty);
+      expect(adapter.requests, ['fixture-x64-setup.exe']);
+      expect(await downloadedWindowsUpdate(manager, app, '1.0'), valid ? same(task) : isNull);
+      expect(await downloadedWindowsUpdate(manager, app, '1.1'), isNull);
+      if (valid) {
+        await File(task.filePath).delete();
+        expect(await downloadedWindowsUpdate(manager, app, '1.0'), isNull);
+      }
+    });
+  }
 
   test('three active transfers queue the rest and queued cancellation or deletion never starts a request', () async {
     final tasks = <DownloadTask>[];

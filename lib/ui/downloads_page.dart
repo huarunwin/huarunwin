@@ -538,6 +538,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           Wrap(
             spacing: 10,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (isOperation &&
                   [
@@ -635,7 +636,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                 FilledButton.icon(
                   onPressed: task.deleting ? null : () => _openPackage(task),
                   icon: const Icon(Icons.install_desktop_rounded, size: 18),
-                  label: Text(task.kind == 'zip' ? '打开压缩包' : '使用系统安装器'),
+                  label: Text(task.kind == 'zip' ? '打开压缩包' : '安装'),
                 ),
               if (!task.isSelfUpdate &&
                   _platform == 'Linux' &&

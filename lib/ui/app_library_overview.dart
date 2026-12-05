@@ -55,7 +55,7 @@ class AppLibraryOverview extends StatelessWidget {
     final theme = Theme.of(context);
     final installed = item.installations;
     final details = item.status?.details;
-    final available = item.platform == null
+    final available = item.app?.platforms.contains(item.platform) != true
         ? null
         : details?.versionForPlatform(item.platform!);
     final updateFailed = item.status?.updateCheckFailed == true;
@@ -63,9 +63,11 @@ class AppLibraryOverview extends StatelessWidget {
         ? '${installed.length} 个已安装身份'
         : installed.isNotEmpty
         ? '本机版本：${installed.single.version ?? '未读取到版本'}'
-        : item.hasPendingPackage
-        ? '有待安装的安装包'
-        : '尚未确认本机安装状态';
+        : checking
+        ? '正在检查本机安装状态…'
+        : warning != null
+        ? '尚未确认本机安装状态'
+        : '未识别到本机安装的应用';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -98,18 +100,29 @@ class AppLibraryOverview extends StatelessWidget {
               if (available != null) ...[
                 const SizedBox(height: 8),
                 SelectableText(
-                  !updateFailed && item.updateVersion != null
+                  !updateFailed && warning == null && item.updateVersion != null
                       ? '可更新至 ${item.updateVersion}'
                       : '${updateFailed ? '上次读取的公开版本' : '公开版本'}：$available',
                 ),
-              ] else if (item.app != null) ...[
-                const SizedBox(height: 8),
-                Text(details == null ? '尚未取得更新信息' : '暂无该平台的公开版本'),
-              ],
-              if (warning != null || updateFailed) ...[
+                if (installed.length <= 1 &&
+                    installed.singleOrNull?.version == null)
+                  const Text('缺少本机版本，无法比较更新。'),
+              ] else if (item.app != null && !updateFailed) ...[
                 const SizedBox(height: 8),
                 Text(
-                  warning ?? '更新检查失败，已保留上次结果，请重试。',
+                  details == null
+                      ? (checking ? '正在检查…' : '尚未检查公开版本')
+                      : '暂无该平台的公开版本',
+                ),
+              ],
+              for (final message in [
+                ?warning,
+                if (updateFailed)
+                  details == null ? '更新检查失败，请重试。' : '更新检查失败，已保留上次结果，请重试。',
+              ]) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
                   ),

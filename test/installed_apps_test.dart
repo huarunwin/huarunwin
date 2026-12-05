@@ -7,6 +7,7 @@ import 'package:huarunwin/data/html_parser.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/services/installed_apps.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const app = CatalogApp(
   id: 'example',
@@ -115,6 +116,66 @@ void main() {
       ),
       installed,
     );
+  });
+
+  test('Windows matches version annotations, preserves variants and multiple registrations', () async {
+    const version = '0.9.1+123';
+    final labels = [
+      'Example 版本 $version',
+      'EXAMPLE version $version',
+      'Example v$version',
+      'Example Beta 版本 $version',
+      'ExampleHelper version $version',
+      'Example 版本 0.9.1',
+      'Example 版本 0.9.1+124',
+    ];
+    final registry = [
+      for (final label in labels)
+        InstalledApplication(
+          uninstallId: label,
+          names: [label],
+          version: version,
+        ),
+    ];
+    final apps = InstalledApplications(() async => registry);
+    final matches = await apps.findAll(app, platform: 'Windows');
+    expect(matches, registry.take(3).toList());
+    expect(await apps.find(app, platform: 'Windows'), isNull);
+    expect(matches.first.names.single, labels.first);
+  });
+
+  test('Windows binding rechecks the live registration across restarts and forgets removed identities', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    InstalledApplication record(
+      String label,
+      String version, {
+      String path = r'C:\Fixture\Example',
+    }) => InstalledApplication(
+      names: [label],
+      version: version,
+      uninstallId: 'HKCU/64/fixture',
+      installLocation: path,
+      publisher: 'Fixture Publisher',
+    );
+    var registry = [record('Example 版本 1.0', '1.0')];
+    Future<InstalledApplication?> read() => InstalledApplications(
+      () async => registry,
+      preferences: prefs,
+    ).find(app, platform: 'Windows');
+    expect((await read())?.version, '1.0');
+    registry = [record('Localized Edition', '2.0')];
+    expect((await read())?.version, '2.0');
+    registry = [
+      record('Different product', '3.0', path: r'C:\Fixture\Elsewhere'),
+    ];
+    expect(await read(), isNull);
+    registry = [record('Example version 2.0', '2.0')];
+    expect((await read())?.version, '2.0');
+    registry = [];
+    expect(await read(), isNull);
+    registry = [record('Unrelated', '3.0')];
+    expect(await read(), isNull);
   });
 
   test(

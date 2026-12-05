@@ -134,7 +134,7 @@ void main() {
   });
 
   test(
-    'Windows recommends unique native packages without assuming emulation',
+    'Windows prefers a native EXE without assuming emulation',
     () {
       DownloadLink asset(String arch, String kind) => DownloadLink(
         url: 'https://example.com/$arch.$kind',
@@ -148,7 +148,7 @@ void main() {
       expect(recommendedWindowsPackage([x64], 'arm64'), isNull);
       expect(
         recommendedWindowsPackage([arm, asset('arm64', 'msi')], 'arm64'),
-        isNull,
+        arm,
       );
       expect(recommendedWindowsPackage([arm], null), isNull);
     },
@@ -182,7 +182,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('安装本地 EXE / MSI / MSIX / ZIP'), findsOneWidget);
       expect(find.text('安装应用'), findsNothing);
-      await tester.tap(find.text('使用系统安装器'));
+      await tester.tap(find.text('安装'));
       await tester.pumpAndSettle();
       expect(task.state, DownloadState.handedOff);
       expect(find.textContaining('安装结果尚未确认'), findsOneWidget);
@@ -205,7 +205,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('使用系统安装器'), findsNothing);
+      expect(find.text('安装'), findsNothing);
       expect(find.text('安装应用'), findsNothing);
       await tester.runAsync(manager.flushHistory);
     },

@@ -358,6 +358,28 @@ void main() {
     );
   }
 
+  test('Windows selects the regular setup and leaves tied installers unselected', () {
+    const preferences = ReleaseDownloadPreferences(
+      platform: 'Windows',
+      running: 'Windows',
+      architecture: 'x64',
+    );
+    DownloadLink windows(String name) =>
+        asset(name, 'Windows', name.split('.').last, 'x64');
+    final zip = windows('FlClash-0.9.5-windows-amd64-portable.zip');
+    final dev = windows('FlClash-dev-0.9.5-windows-amd64-setup.exe');
+    final setup = windows('FlClash-0.9.5-windows-amd64-setup.exe');
+    final offline = windows('FlClash-0.9.5-windows-amd64-offline-setup.exe');
+    for (final files in [[zip, dev, setup], [setup, zip, dev]]) {
+      expect(preferences.recommended(files), same(setup));
+      expect(preferences.initialResource(files), same(setup));
+      expect(preferences.packages(files), containsAll([dev, zip]));
+    }
+    expect(preferences.initialResource([zip, dev, offline, setup]), isNull);
+    expect(preferences.initialResource([zip, dev]), isNull);
+    expect(preferences.initialResource([zip]), same(zip));
+  });
+
   test('format defaults prefer Mac DMG, Windows installer and Linux distro package', () {
     for (final platform in ['macOS', 'Windows', 'Linux']) {
       final kind = switch (platform) {

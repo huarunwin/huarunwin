@@ -361,12 +361,12 @@ void main() {
   );
 
   test(
-    'retry keeps its original root and new downloads use the new selection',
+    'retry recreates its missing original root after the selection changes',
     () async {
       final location = await load();
       final downloads = manager(location);
       await downloads.restore();
-      final adapter = _PackageAdapter();
+      final adapter = _PackageAdapter()..status = 404;
       downloads.client.httpClientAdapter = adapter;
       const app = CatalogApp(
         id: 'fixture',
@@ -382,15 +382,22 @@ void main() {
       final old = await downloads.download(app, link);
       await finish(downloads, old);
       expect(old.state, DownloadState.failed);
+      expect(old.error, isNot(contains('下载目录')));
       final oldPath = old.filePath;
       final selected = p.join(sandbox.path, 'new downloads');
       await location.selectDirectory(selected);
+      await File(oldPath).parent.delete();
+      await defaults.delete();
+      final restored = manager(await load());
+      await restored.restore();
+      final retry = restored.tasks.single;
       adapter.status = 200;
-      await downloads.retry(old);
-      await finish(downloads, old);
-      expect(old.state, DownloadState.downloaded);
-      expect(old.filePath, oldPath);
-      final newer = await downloads.download(
+      restored.client.httpClientAdapter = adapter;
+      await restored.retry(retry);
+      expect(retry.state, DownloadState.downloaded);
+      expect(retry.filePath, oldPath);
+      expect(retry.received, 3);
+      final newer = await restored.download(
         app,
         const DownloadLink(
           url: 'https://example.com/new.exe',
@@ -399,7 +406,7 @@ void main() {
           platform: 'Windows',
         ),
       );
-      await finish(downloads, newer);
+      await finish(restored, newer);
       expect(newer.state, DownloadState.downloaded);
       expect(
         p.dirname(p.dirname(newer.filePath)),

@@ -68,6 +68,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       _hasSnapshot = false;
   Future<void>? _checks, _refreshRequest;
   String? _refreshError, _statusError, _uninstallStatus;
+  String? _managedAppKey, _requestedAppKey;
 
   String? get _platform => runningDownloadPlatform;
   List<CatalogApp> get _apps => widget.controller.snapshot?.apps ?? const [];
@@ -121,7 +122,10 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       _hasSnapshot = false;
       _generation++;
     }
-    if (oldWidget.active && !widget.active) _generation++;
+    if (oldWidget.active && !widget.active) {
+      _generation++;
+      _requestedAppKey = null;
+    }
     if (widget.active && (!oldWidget.active || dependenciesChanged)) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _refreshRequest;
@@ -158,6 +162,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       return;
     }
     if (sourceChanged) {
+      _requestedAppKey = null;
       _sourceRevision = widget.controller.sources.revision;
       // Keep local installation facts, but never reuse another source's
       // release details as the result of the new source's update check.
@@ -180,6 +185,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
 
   Future<void> _refresh({bool online = true}) {
     if (!widget.active) return Future.value();
+    if (online) _requestedAppKey = _managedAppKey;
     if (_refreshRequest case final pending?) return pending;
     final request = _refreshLibrary(online: online);
     _refreshRequest = request;
@@ -238,6 +244,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
         _checkAgain = false;
         final generation = _generation;
         final online = _online;
+        final requested = _requestedAppKey;
         _online = false;
         bool isCurrent() =>
             mounted &&
@@ -252,20 +259,23 @@ class _AppLibraryPageState extends State<AppLibraryPage>
             platform: _platform,
             isCurrent: isCurrent,
             refresh: online,
+            requestedAppKey: requested,
             knownAndroidPackages: _managedPackageNames,
           );
           if (!isCurrent()) continue;
+          _requestedAppKey = null;
           setState(() {
+            final managedKey = _managedAppKey;
             _statuses = {
+              // Keep a manually checked public version visible on this page
+              // when a later local scan still finds no comparable installation.
+              if (managedKey != null && _statuses.containsKey(managedKey))
+                managedKey: const LibraryAppStatus(AppDownloadStatus())
+                    .retainingRelease(_statuses[managedKey]),
               for (final entry in result.apps.entries)
                 entry.key:
-                    entry.value.updateCheckFailed && entry.value.details == null
-                    ? LibraryAppStatus(
-                        entry.value.local,
-                        details: _statuses[entry.key]?.details,
-                        updateCheckFailed: true,
-                        installations: entry.value.installations,
-                      )
+                    entry.value.updateCheckFailed || entry.key == managedKey
+                    ? entry.value.retainingRelease(_statuses[entry.key])
                     : entry.value,
             };
             _androidPackages = result.androidPackages;
@@ -277,6 +287,21 @@ class _AppLibraryPageState extends State<AppLibraryPage>
           });
         } catch (_) {
           if (isCurrent()) {
+            // A failed system query does not prevent an explicit public lookup.
+            final app = _apps.where((app) => app.key == requested).firstOrNull;
+            if (app != null) {
+              final previous =
+                  _statuses[app.key] ??
+                  const LibraryAppStatus(AppDownloadStatus());
+              final status = await previous.checkRelease(
+                widget.controller.repository,
+                app,
+                refresh: true,
+              );
+              if (!isCurrent()) continue;
+              _statuses[app.key] = status;
+            }
+            _requestedAppKey = null;
             setState(() {
               _hasSnapshot = true;
               _statusCheckFailed = true;
@@ -625,7 +650,9 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       return '有未完成的任务';
     }
     final pending = item.pendingPackages;
-    if (pending.isNotEmpty) {
+    // The Windows update button can reuse a matching local installer.
+    if (pending.isNotEmpty &&
+        !(_platform == 'Windows' && item.updateVersion != null)) {
       if (pending.any((file) => file.task.state == DownloadState.handedOff)) {
         return '已交给系统 · 安装结果待确认';
       }
@@ -938,8 +965,13 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       if (['macOS', 'Windows'].contains(_platform) ||
           _platform == 'Linux' && installed.uninstallId != null) {
         requested = true;
-        final applications = await widget.manager.installer
-            .installedApplications();
+        final applications = _platform == 'Windows' && item.app != null
+            ? await widget.manager.installedApps.findAll(
+                item.app!,
+                platform: 'Windows',
+                refresh: true,
+              )
+            : await widget.manager.installer.installedApplications();
         application = applications
             .where(
               (candidate) => _platform == 'macOS'
@@ -1234,6 +1266,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       ],
     };
     _managedPackageNames.addAll(knownPackages);
+    _managedAppKey = item?.app?.key;
     try {
       await Navigator.push<void>(
         context,
@@ -1325,6 +1358,9 @@ class _AppLibraryPageState extends State<AppLibraryPage>
         ),
       );
     } finally {
+      _managedAppKey = null;
+      _requestedAppKey = null;
+      _generation++;
       _managedPackageNames.removeAll(knownPackages);
       if (mounted) unawaited(_refresh(online: false));
     }
