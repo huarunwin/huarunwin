@@ -842,13 +842,13 @@ class _AppLibraryPageState extends State<AppLibraryPage>
               ? file.task.canInstallOn(_platform)
               : file.task.canInstallPackageOn(_platform, file.package!));
       // Multiple files/identities keep their individual controls below.
-      if (managing && !installable) return null;
+      if (!installable) return null;
       return FilledButton(
         style: downloadButtonStyle(context),
-        onPressed: managing && installable
+        onPressed: managing
             ? () => onInstall!(file)
-            : () => _openFiles(item: item, install: installable ? file : null),
-        child: Text(installable ? '安装' : '查看'),
+            : () => _openFiles(item: item, install: file),
+        child: const Text('安装'),
       );
     }
     if (item.app != null &&
@@ -869,15 +869,8 @@ class _AppLibraryPageState extends State<AppLibraryPage>
         onStarted: () => _showDownloads(pageContext),
       );
     }
-    if (item.installations.length == 1) {
-      if (!item.installations.single.canOpenApplication) {
-        return managing
-            ? null
-            : TextButton(
-                onPressed: () => _openFiles(item: item),
-                child: const Text('管理'),
-              );
-      }
+    if (item.installations.length == 1 &&
+        item.installations.single.canOpenApplication) {
       return FilledButton(
         style: downloadButtonStyle(context),
         onPressed: () => _openInstallation(
@@ -885,13 +878,6 @@ class _AppLibraryPageState extends State<AppLibraryPage>
           pageContext ?? context,
         ),
         child: const Text('打开'),
-      );
-    }
-    if (item.installations.length > 1 && !managing) {
-      return FilledButton(
-        style: downloadButtonStyle(context),
-        onPressed: () => _openFiles(item: item),
-        child: const Text('查看'),
       );
     }
     if (managing &&
