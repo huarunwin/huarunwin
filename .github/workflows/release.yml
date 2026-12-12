@@ -198,6 +198,22 @@ jobs:
         run: git config --global core.longpaths true
       - name: Validate formal tag Hub changelog
         run: python tool/ci/release.py validate
+      # Git for Windows no longer bundles unzip (subosito/flutter-action#408).
+      - name: Provide ZIP extraction for the pinned Flutter action
+        if: matrix.arch == 'amd64'
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null; then exit 0; fi
+          test -x "$(cygpath --sysdir)/tar.exe"
+          tools=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/flutter-zip.XXXXXX")
+          cat > "$tools/unzip" <<'SH'
+          #!/usr/bin/env bash
+          # Only support setup.sh's exact extraction command.
+          [[ $# == 5 && $1 == -q && $2 == -o && $3 == *.zip && $4 == -d ]] || exit 2
+          exec "$(cygpath --sysdir)/tar.exe" -xf "$3" -C "$5"
+          SH
+          chmod +x "$tools/unzip"
+          cygpath -w "$tools" >> "$GITHUB_PATH"
       # ARM64 uses a source checkout at the .fvmrc tag because stable has no host archive.
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
