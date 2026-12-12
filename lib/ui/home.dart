@@ -452,6 +452,7 @@ class _HomePageState extends State<HomePage> {
                 ApplicationType.subscriptionTool =>
                   Icons.subscriptions_outlined,
                 ApplicationType.ruleConfig => Icons.rule_rounded,
+                ApplicationType.other => Icons.extension_outlined,
               },
               section == 0 && applicationType == type,
               () => _selectApplicationType(type),
@@ -666,7 +667,7 @@ class _HomePageState extends State<HomePage> {
                           ? '搜索${applicationType!.label}'
                           : compact
                           ? '搜索应用、工具或规则'
-                          : '搜索客户端、服务端、订阅工具、规则与配置',
+                          : '搜索客户端、服务端、订阅工具、规则与配置及其他应用',
                       onChanged: (value) => _changeFilters(() => query = value),
                     ),
                     const SizedBox(height: 12),
@@ -1102,17 +1103,17 @@ class _HomePageState extends State<HomePage> {
 
   String _appSubtitle(CatalogApp app) => [
     app.type.label,
-    if (app.isClient) ...[app.core, app.source] else ...app.badges,
+    if (app.type.hasAppPage) ...[app.core, app.source] else ...app.badges,
   ].where((value) => value.isNotEmpty).join(' · ');
 
-  String _appEnvironment(CatalogApp app) => app.isClient
+  String _appEnvironment(CatalogApp app) => app.type.hasAppPage
       ? app.platforms.map((p) => p == 'macOS' ? 'Mac' : p).join(' · ')
       : app.environments.isEmpty
       ? ''
       : '${app.type.environmentLabel}：${app.environments.join(' · ')}';
 
   bool _hasDownloadAction(CatalogApp app) =>
-      !app.withdrawn && app.isClient && app.platforms.isNotEmpty;
+      !app.withdrawn && app.supportsLibrary && app.platforms.isNotEmpty;
 
   Widget _appListItem(CatalogApp app) {
     final metrics = _showTrailingMetrics(app) ? _sortMetadata(app) : null;
@@ -1332,7 +1333,7 @@ class _HomePageState extends State<HomePage> {
                             Expanded(
                               flex: 3,
                               child: fact(
-                                app.isClient ? '支持平台' : '运行环境',
+                                app.type.hasAppPage ? '支持平台' : '运行环境',
                                 environment,
                               ),
                             ),

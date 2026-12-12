@@ -131,11 +131,11 @@ class AppDetailMetadata extends StatelessWidget {
         detail.versionLabel: detail.version,
         '最近更新': detail.updatedAt,
       },
-      if (!app.isClient)
+      if (!app.type.hasAppPage)
         app.type.environmentLabel: app.environments.isEmpty
             ? null
             : app.environments.join(' · '),
-      if (app.isClient) ...{
+      if (app.type.hasAppPage) ...{
         '支持平台': app.platforms.isEmpty ? null : app.platforms.join(' · '),
         '内核': app.core.isNotEmpty ? app.core : detail.facts['代理内核'],
         '代码状态': app.source.isNotEmpty ? app.source : detail.facts['代码状态'],

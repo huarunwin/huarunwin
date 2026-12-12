@@ -362,7 +362,7 @@ class _SitePageState extends State<SitePage> {
         final id = uri.pathSegments.last;
         final app =
             widget.controller.snapshot?.apps
-                .where((a) => a.id == id && a.type == type)
+                .where((a) => a.id == id && a.type.route == type.route)
                 .firstOrNull ??
             CatalogApp(id: id, type: type, name: id, url: url);
         await Navigator.push(

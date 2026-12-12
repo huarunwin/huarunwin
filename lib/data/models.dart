@@ -2,7 +2,8 @@ enum ApplicationType {
   client('client', '客户端', 'apps', '支持平台'),
   server('server', '服务端', 'servers', '运行环境'),
   subscriptionTool('subscription-tool', '订阅工具', 'subscription-tools', '运行方式'),
-  ruleConfig('rule-config', '规则与配置', 'rules', '适配内核或软件');
+  ruleConfig('rule-config', '规则与配置', 'rules', '适配内核或软件'),
+  other('other', '其他应用', 'apps', '支持平台');
 
   const ApplicationType(
     this.value,
@@ -15,7 +16,11 @@ enum ApplicationType {
   static ApplicationType? fromValue(String? value) =>
       values.where((type) => type.value == value).firstOrNull;
 
-  static ApplicationType? fromUrl(Uri uri) {
+  bool get hasAppPage => this == client || this == other;
+
+  // Only the published type distinguishes helpers from proxy clients.
+  // Untyped /apps links keep their legacy client interpretation.
+  static ApplicationType? fromUrl(Uri uri, {String? declaredType}) {
     if (uri.scheme != 'https' ||
         uri.host != 'huarun.win' ||
         uri.userInfo.isNotEmpty ||
@@ -26,7 +31,11 @@ enum ApplicationType {
       return null;
     }
     return values
-        .where((type) => type.route == uri.pathSegments.first)
+        .where(
+          (type) =>
+              type.route == uri.pathSegments.first &&
+              (declaredType == null || type.value == declaredType),
+        )
         .firstOrNull;
   }
 }
@@ -79,6 +88,8 @@ class CatalogApp {
   final String? catalogUpdatedAt;
   final List<String> environments, badges;
   bool get isClient => type == ApplicationType.client;
+  bool get isSelf => type.hasAppPage && id == 'huarunwin';
+  bool get supportsLibrary => type.hasAppPage && !isSelf;
   String get key => '${type.value}:$id';
   final String? icon;
   final String? sourceCategory, priceCategory, starNote, ratingNote;

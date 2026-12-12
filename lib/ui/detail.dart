@@ -13,6 +13,7 @@ import 'detail_components.dart';
 import 'app_library_page.dart';
 import 'app_library_navigation.dart';
 import 'app_download_button.dart';
+import 'app_updates.dart';
 import 'mac_window.dart';
 import 'page_components.dart';
 import 'share_link_button.dart';
@@ -354,7 +355,7 @@ class _DetailPageState extends State<DetailPage> {
   );
 
   bool _isMacApp(AppDetails detail) =>
-      detail.app.isClient &&
+      detail.app.supportsLibrary &&
       Platform.isMacOS &&
       detail.app.platforms.contains('macOS');
 
@@ -388,7 +389,14 @@ class _DetailPageState extends State<DetailPage> {
         child: const Text('已下架'),
       );
     }
-    if (!detail.app.isClient) {
+    if (detail.app.isSelf) {
+      return FilledButton(
+        onPressed: () => checkAppUpdate(context, manager: widget.downloads),
+        style: style,
+        child: const Text('检查更新'),
+      );
+    }
+    if (!detail.app.type.hasAppPage) {
       final action = detail.officialActions.firstOrNull;
       return FilledButton.icon(
         onPressed: () => openLink(context, action?.url ?? detail.app.url),
@@ -436,7 +444,9 @@ class _DetailPageState extends State<DetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          !detail.app.isClient
+          detail.app.isSelf
+              ? '客户端更新以当前渠道的检查更新结果为准。'
+              : !detail.app.type.hasAppPage
               ? '按官方说明获取、部署或导入。'
               : _hasStore(detail)
               ? 'App Store 版本由系统商店完成下载与更新。'
@@ -453,7 +463,7 @@ class _DetailPageState extends State<DetailPage> {
                 icon: const Icon(Icons.north_east_rounded, size: 16),
                 label: Text(link.value),
               ),
-            if (detail.downloads.isNotEmpty)
+            if (!detail.app.isSelf && detail.downloads.isNotEmpty)
               TextButton.icon(
                 onPressed: () => _showDownloadChoices(detail),
                 icon: const Icon(Icons.devices_rounded, size: 17),

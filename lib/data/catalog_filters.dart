@@ -94,7 +94,7 @@ List<CatalogApp> filterCatalog(
     // prices and "免费下载" never imply that full functionality is free.
     final priceType = app.priceCategory ?? (app.price == '免费' ? '免费' : null);
     final text =
-        '${app.name} ${app.alias} ${app.type.label} ${app.description} ${app.core} ${app.platforms.join(' ')} ${app.environments.join(' ')} ${app.badges.join(' ')} ${app.versionSummary}'
+        '${app.name} ${app.type == ApplicationType.other ? app.id : ''} ${app.alias} ${app.type.label} ${app.description} ${app.core} ${app.platforms.join(' ')} ${app.environments.join(' ')} ${app.badges.join(' ')} ${app.versionSummary}'
             .toLowerCase();
     final clientFilter =
         platform != '全部' ||
@@ -111,7 +111,7 @@ List<CatalogApp> filterCatalog(
         (price == '全部' || priceType == price) &&
         words.every(text.contains) &&
         (sort != CatalogSort.stars ||
-            ((!app.isClient || sourceType == '开源') &&
+            ((!app.type.hasAppPage || sourceType == '开源') &&
                 starPeriod.count(app) != null &&
                 starPeriod.count(app)! >= 0 &&
                 (starMetric == CatalogStarMetric.count ||

@@ -82,7 +82,7 @@ class InstalledApplications extends ChangeNotifier {
     String platform = 'macOS',
     bool refresh = false,
   }) async {
-    if (!app.isClient ||
+    if (!app.supportsLibrary ||
         app.withdrawn ||
         !['macOS', 'Android', 'Windows', 'Linux'].contains(platform) ||
         !app.platforms.contains(platform)) {

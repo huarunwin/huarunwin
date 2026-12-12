@@ -24,7 +24,19 @@ import 'site_widget_test.dart' show PublicPages;
 
 String fixture(String name) =>
     File('test/fixtures/applications/$name.html').readAsStringSync();
-List<CatalogApp> mixedApps() => SiteHtmlParser().catalog(fixture('catalog'));
+const helperCard = '''
+<article class="app-card" data-application-type="other" data-updated-v1="2026-12-12">
+  <a class="app-card-detail" href="/apps/demo-helper"><h2>Demo Helper</h2>
+    <div class="platform-pills" aria-label="支持系统：macOS、Android"></div>
+    <span class="source open">开源</span>
+  </a>
+  <dl aria-label="GitHub Star 统计"><div><dt>7日</dt><dd>+5</dd></div></dl>
+</article>''';
+
+List<CatalogApp> mixedApps() => [
+  ...SiteHtmlParser().catalog(fixture('catalog')),
+  ...SiteHtmlParser().catalog(helperCard),
+];
 
 class TypedRepository extends CatalogRepository {
   TypedRepository(super.directory);
@@ -61,6 +73,38 @@ class LinkedPages extends PublicPages {
 }
 
 void main() {
+  test('other shares software markup but never client identity or filters', () {
+    final parser = SiteHtmlParser();
+    final apps = parser.catalog(
+      '''
+      <article class="app-card"><a href="/apps/demo-helper"><h2>Client</h2></a></article>
+      $helperCard
+      <article class="app-card" data-application-type="other"><a href="/servers/bad"><h2>Bad</h2></a></article>
+      <article class="app-card" data-application-type="future"><a href="/apps/future"><h2>Bad</h2></a></article>''',
+    );
+    expect(apps.map((e) => e.key), ['client:demo-helper', 'other:demo-helper']);
+    final helper = filterCatalog(apps, type: ApplicationType.other).single;
+    expect(helper.platforms, ['macOS', 'Android']);
+    expect(helper.isClient, isFalse);
+    expect(helper.supportsLibrary, isTrue);
+    expect(CatalogApp.fromJson(helper.toJson()).key, helper.key);
+    expect(filterCatalog(apps, platform: 'Android'), isEmpty);
+    expect(filterCatalog(apps, deviceIds: {helper.key}), isEmpty);
+    final detail = parser.detail('''
+      <article class="detail-page"><h1 id="detail-title">Demo Helper</h1>
+      <a class="detail-download-option" data-platform="Android" href="https://example.org/demo.apk">Android</a></article>
+    ''', helper);
+    expect(detail.app.key, helper.key);
+    expect(detail.downloads.single.url, 'https://example.org/demo.apk');
+    expect(
+      parser
+          .catalog(helperCard.replaceFirst('demo-helper', 'huarunwin'))
+          .single
+          .supportsLibrary,
+      isFalse,
+    );
+  });
+
   test('published mixed cards retain types, separate environments and exact statistics', () {
     final apps = mixedApps();
     expect(apps.map((a) => a.type), ApplicationType.values);
@@ -71,7 +115,7 @@ void main() {
     expect(tool.alias, '塔台');
     expect(rule.environments, contains('Mihomo'));
     expect(rule.versionSummary, contains('配置快照'));
-    for (final app in apps.skip(1)) {
+    for (final app in apps.skip(1).where((a) => !a.type.hasAppPage)) {
       expect(app.platforms, isEmpty);
       expect(app.core, isEmpty);
       expect(app.source, isEmpty);
@@ -300,6 +344,7 @@ void main() {
         expect(find.text('3x-ui'), findsNothing);
         for (final (keyword, name) in [
           ('3x', '3x-ui'),
+          ('demo-helper', 'Demo Helper'),
           ('塔台', 'Tower'),
           ('规则 Mihomo', 'blackmatrix7 规则集'),
           ('Other Platform', 'Other Platform Client'),
@@ -560,7 +605,7 @@ void main() {
               .selected,
           isTrue,
         );
-        expect(find.text('4 款应用'), findsOneWidget);
+        expect(find.text('5 款应用'), findsOneWidget);
         expect(find.text('FlClash'), findsOneWidget);
         expect(find.text('Tower'), findsOneWidget);
         expect(
@@ -588,7 +633,13 @@ void main() {
           .properties
           .selected!;
       expect(selected('nav-applications'), isTrue);
-      final titles = ['FlClash', '3x-ui', 'Tower', 'blackmatrix7 规则集'];
+      final titles = [
+        'FlClash',
+        '3x-ui',
+        'Tower',
+        'blackmatrix7 规则集',
+        'Demo Helper',
+      ];
       for (final (index, type) in ApplicationType.values.indexed) {
         await tester.tap(find.byKey(ValueKey('nav-type-${type.value}')));
         await tester.pumpAndSettle();
@@ -638,7 +689,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
       await tester.pumpAndSettle();
       expect(selected('nav-applications'), isTrue);
-      expect(find.text('4 款应用'), findsOneWidget);
+      expect(find.text('5 款应用'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('nav-type-rule-config')));
       await tester.pumpAndSettle();
       expect(selected('nav-type-rule-config'), isTrue);
@@ -673,7 +724,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nav-applications')));
       await tester.pumpAndSettle();
       expect(selected('nav-applications'), isTrue);
-      expect(find.text('4 款应用'), findsOneWidget);
+      expect(find.text('5 款应用'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),

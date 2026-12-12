@@ -1,5 +1,9 @@
 # 验证记录
 
+## 2026-12-13 五类目录与公开镜像
+
+使用项目固定的 Flutter 版本通过静态分析和 591 项测试。首次运行时 AppImage 执行位测试受进程 umask 077 影响，按常规 umask 022 重新运行全套通过。用 `fvm dart tool/verify_catalog.dart ../huarunwin-static` 对应的校验器读取[固定镜像](https://github.com/huarunwin/huarunwin-static/commit/2c3dca3d0ed99732106a841610db125d730d4956)的公开 HTML，289 个条目与详情、208 个版本页和 11,287 条附件记录通过。此项检查不下载第三方附件，也不代表已执行真机安装。
+
 ## 2026-12-12 目录日期与镜像兼容性
 
 `fvm flutter analyze --no-pub` 通过，`fvm flutter test --no-pub --concurrency=4` 的 590 项测试全部通过。覆盖有效日期、明确空值、旧页、非法日期、按类型区分同名条目、刷新和并发回退。非 Windows 平台选择多份 Windows 压缩包时，测试确认没有默认勾选，手动选择后才允许确认；未修改下载器行为。

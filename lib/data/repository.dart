@@ -315,7 +315,8 @@ class CatalogRepository {
     final revision = sources.revision;
     final preferred = sources.active;
     final uri = Uri.parse(app.url);
-    if (ApplicationType.fromUrl(uri) != app.type ||
+    if (ApplicationType.fromUrl(uri, declaredType: app.type.value) !=
+            app.type ||
         uri.pathSegments.last != app.id) {
       throw const PageFormatException('应用详情地址无效。');
     }
@@ -380,7 +381,7 @@ class CatalogRepository {
     CatalogApp app, {
     bool refresh = false,
   }) async {
-    if (!app.isClient || app.withdrawn) return const [];
+    if (!app.type.hasAppPage || app.withdrawn) return const [];
     final uri = Uri.parse(app.url);
     if (uri.scheme != 'https' ||
         uri.host != 'huarun.win' ||
@@ -394,7 +395,11 @@ class CatalogRepository {
       throw const PageFormatException('应用版本地址无效。');
     }
     final revision = sources.revision;
-    final parts = ['releases', '${Uri.encodeComponent(app.id)}.html-cache'];
+    final parts = [
+      'releases',
+      if (!app.isClient) app.type.value,
+      '${Uri.encodeComponent(app.id)}.html-cache',
+    ];
     final cached = await _read(_cacheFile(sources.active, parts));
     _checkRevision(revision);
     if (!refresh &&

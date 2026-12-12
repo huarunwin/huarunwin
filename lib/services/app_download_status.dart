@@ -90,7 +90,7 @@ List<DownloadTask> appDownloadTasks(
           (task.appKey == app.key ||
               task.appKey == null &&
                   task.url.isNotEmpty &&
-                  app.isClient &&
+                  app.supportsLibrary &&
                   task.appName == app.name),
     )
     .toList();
@@ -140,7 +140,7 @@ Future<AppDownloadStatus?> readAppDownloadStatus(
   bool refresh = false,
   Map<String, AppDownloadStatus?>? androidPackages,
 }) async {
-  if (!app.isClient || app.withdrawn) return null;
+  if (!app.supportsLibrary || app.withdrawn) return null;
   if (['macOS', 'Windows', 'Linux'].contains(platform)) {
     try {
       final installed = await manager.installedApps.find(

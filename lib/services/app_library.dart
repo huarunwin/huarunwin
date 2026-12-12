@@ -89,7 +89,7 @@ Future<LibraryStatusResult> readLibraryStatus({
       .where(
         (app) =>
             platform != null &&
-            app.isClient &&
+            app.supportsLibrary &&
             !app.withdrawn &&
             (app.platforms.contains(platform) || app.key == requestedAppKey),
       )
@@ -361,7 +361,7 @@ List<LibraryItem> libraryItems({
 }) {
   final catalog = {for (final app in apps) app.key: app};
   final byName = <String, List<CatalogApp>>{};
-  for (final app in apps.where((app) => app.isClient)) {
+  for (final app in apps.where((app) => app.supportsLibrary)) {
     byName.putIfAbsent(app.name, () => []).add(app);
   }
   final tasks = {for (final task in manager.tasks) task.id: task};
@@ -377,7 +377,7 @@ List<LibraryItem> libraryItems({
     final name = task.libraryPackageName;
     final app = catalog[task.appKey];
     if (name != null &&
-        app?.isClient == true &&
+        app?.supportsLibrary == true &&
         task.platform == 'Android' &&
         !task.isSelfUpdate) {
       knownPackages.putIfAbsent(name, () => {}).add(app!.key);

@@ -49,19 +49,18 @@ class SiteHtmlParser {
       final name = text(card.querySelector('h2, [data-field="name"]'));
       if (href == null || name.isEmpty) continue;
       final uri = Uri.parse(href);
-      final type = ApplicationType.fromUrl(uri);
-      final declaredType = card.attributes['data-application-type'];
-      if (type == null ||
-          (declaredType != null && declaredType != type.value)) {
-        continue;
-      }
-      final isClient = type == ApplicationType.client;
+      final type = ApplicationType.fromUrl(
+        uri,
+        declaredType: card.attributes['data-application-type'],
+      );
+      if (type == null) continue;
+      final isSoftware = type.hasAppPage;
       final id = uri.pathSegments.last;
       final platformNode = card.querySelector('.platform-pills');
       final platformText =
-          (isClient ? card.attributes['data-platforms'] : null) ??
+          (isSoftware ? card.attributes['data-platforms'] : null) ??
           platformNode?.attributes['aria-label']?.replaceFirst(
-            '${isClient ? '支持系统' : type.environmentLabel}：',
+            '${isSoftware ? '支持系统' : type.environmentLabel}：',
             '',
           ) ??
           '';
@@ -75,15 +74,15 @@ class SiteHtmlParser {
           card
               .querySelectorAll('.platform-mini-pill')
               .map(
-                (e) => isClient
+                (e) => isSoftware
                     ? (e.attributes['title'] ?? '').replaceFirst('支持 ', '')
                     : text(e),
               )
               .where((s) => s.isNotEmpty),
         );
       }
-      final sourceNode = isClient ? card.querySelector('.source') : null;
-      final priceNode = isClient ? card.querySelector('.price') : null;
+      final sourceNode = isSoftware ? card.querySelector('.source') : null;
+      final priceNode = isSoftware ? card.querySelector('.price') : null;
       final price = text(priceNode);
       final priceNote = text(card.querySelector('.card-action-subtext'));
       final stars = card.querySelector('dl[aria-label="GitHub Star 统计"]');
@@ -112,8 +111,8 @@ class SiteHtmlParser {
         id: id,
         type: type,
         alias: text(card.querySelector('.alias')),
-        environments: isClient ? const [] : platforms,
-        badges: isClient
+        environments: isSoftware ? const [] : platforms,
+        badges: isSoftware
             ? const []
             : card
                   .querySelectorAll('.badges .core, .badges .source')
@@ -128,8 +127,10 @@ class SiteHtmlParser {
           card.querySelector('.description, [data-field="description"]'),
         ),
         icon: webUrl(card.querySelector('img')?.attributes['src'], base),
-        platforms: isClient ? platforms : const [],
-        core: isClient ? text(card.querySelector('.core')) : '',
+        platforms: isSoftware ? platforms : const [],
+        core: type == ApplicationType.client
+            ? text(card.querySelector('.core'))
+            : '',
         source: text(sourceNode),
         sourceCategory: sourceNode?.classes.contains('open') == true
             ? '开源'
@@ -261,7 +262,7 @@ class SiteHtmlParser {
     String? resourceVersion, resourceDate;
     var versionLabel = '版本';
     final officialActions = <String, DownloadLink>{};
-    if (!summary.isClient) {
+    if (!summary.type.hasAppPage) {
       // Dates of verification/statistics are not application updates.
       const versionLabels = {'稳定版', '脚本稳定版', '源码快照', '核验版本', 'Mac 版本', '配置快照'};
       const dateLabels = {'发布日期', 'Mac 发布日期', 'iOS 发布日期', '内容更新', '提交日期'};
@@ -310,7 +311,7 @@ class SiteHtmlParser {
       }
     }
     final platformLinks = doc.querySelectorAll('.detail-platform-links a');
-    final platforms = (summary.isClient ? platformLinks : <Element>[])
+    final platforms = (summary.type.hasAppPage ? platformLinks : <Element>[])
         .map(text)
         .where((s) => s.isNotEmpty)
         .toList();
@@ -361,7 +362,7 @@ class SiteHtmlParser {
         ? platforms.single
         : null;
     final links = <String, DownloadLink>{};
-    if (!withdrawn && summary.isClient) {
+    if (!withdrawn && summary.type.hasAppPage) {
       for (final anchor in doc.querySelectorAll(
         '.detail-primary-action[href], .detail-download-option[href], a[data-platform][href]',
       )) {
@@ -419,12 +420,14 @@ class SiteHtmlParser {
         ?.url;
     return AppDetails(
       app: app,
-      version: summary.isClient
+      version: summary.type.hasAppPage
           ? metadataText('softwareVersion')
           : resourceVersion,
       versionLabel: versionLabel,
       platformVersions: platformVersions,
-      updatedAt: summary.isClient ? metadataText('dateModified') : resourceDate,
+      updatedAt: summary.type.hasAppPage
+          ? metadataText('dateModified')
+          : resourceDate,
       officialActions: officialActions.values.toList(),
       communityLinks: _appCommunityLinks(doc, base),
       description: paragraphs?.isNotEmpty == true
@@ -560,7 +563,7 @@ class SiteHtmlParser {
   }
 
   List<CatalogRelease> releases(String source, CatalogApp app) {
-    if (app.withdrawn || !app.isClient) return const [];
+    if (app.withdrawn || !app.type.hasAppPage) return const [];
     final document = html.parse(source);
     final root = document.querySelector('[data-client-releases="1"]');
     if (root == null || root.attributes['data-app-slug'] != app.id) {
