@@ -536,6 +536,58 @@ void main() {
     await folder.delete(recursive: true);
   });
 
+  test('card dates sort locally by typed identity, retaining explicit unknowns and zero counts', () async {
+    final apps = SiteHtmlParser()
+        .catalog('''
+      <article class="app-card" data-updated-v1=""><a href="/apps/shared"><h2>First</h2></a>
+        <dl aria-label="GitHub Star 统计" data-stars-today="0" data-stars-30d="41">
+          <div><dt>30日</dt><dd>2.0%</dd></div></dl></article>
+      <article class="app-card" data-updated-v1="2026-10-20"><a href="/servers/shared"><h2>Server</h2></a></article>
+      <article class="app-card" data-updated-v1="2026-11-01"><a href="/rules/shared"><h2>Rule</h2></a></article>
+    ''')
+        .map((app) => CatalogApp.fromJson(app.toJson()))
+        .toList();
+    expect(apps.first.starsToday, 0);
+    expect(apps.first.stars30Days, 41);
+    expect(controller.updateDates, isEmpty);
+    controller.updateDateFailures.add(apps.last.key);
+    await controller.loadUpdateDates(apps);
+    expect(repository.detailCalls, 0);
+    expect(controller.loadingDates, isFalse);
+    expect(controller.datesDone, 3);
+    expect(controller.updateDates, {
+      'client:shared': null,
+      'server:shared': DateTime(2026, 10, 20),
+      'rule-config:shared': DateTime(2026, 11, 1),
+    });
+    expect(controller.updateDateFailures, isEmpty);
+    expect(
+      filterCatalog(
+        apps,
+        sort: CatalogSort.updated,
+        updateDates: controller.updateDates,
+      ),
+      [apps.last, apps[1], apps.first],
+    );
+    await controller.load(refresh: true);
+    expect(controller.updateDates, isEmpty);
+  });
+
+  test('mixed snapshots only request details for legacy, unrecognized or malformed dates', () async {
+    final apps = SiteHtmlParser().catalog('''
+      <article class="app-card" data-updated-v1="2026-02-30"><a href="/apps/bad"><h2>Bad</h2></a></article>
+      <article class="app-card" data-updated-v2="2026-01-01"><a href="/apps/next"><h2>Future</h2></a></article>
+      <article class="app-card"><a href="/apps/legacy"><h2>Legacy</h2></a></article>
+      <article class="app-card" data-updated-v1="2026-02-01"><a href="/apps/new"><h2>New</h2></a></article>
+    ''');
+    await controller.loadUpdateDates(apps);
+    expect(repository.detailCalls, 3);
+    expect(controller.updateDates['client:bad'], DateTime(2026, 10, 1));
+    expect(controller.updateDates['client:new'], DateTime(2026, 2, 1));
+    await controller.loadUpdateDates(apps);
+    expect(repository.detailCalls, 3);
+  });
+
   test(
     'date loading is on demand, bounded, stoppable, and retries failures',
     () async {

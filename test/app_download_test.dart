@@ -669,7 +669,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         final x64Row = find.widgetWithText(ListTile, 'ZIP · x64');
         final armRow = find.widgetWithText(ListTile, 'ZIP · arm64');
+        // On macOS neither Windows archive is a native recommendation.
+        // Reopening after cancellation must not reuse the prior selection.
+        expect(tester.widget<ListTile>(x64Row).selected, isFalse);
+        expect(tester.widget<ListTile>(armRow).selected, isFalse);
+        final confirm = find.widgetWithText(FilledButton, '确认');
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tester.tap(x64Row);
+        await tester.pump();
         expect(tester.widget<ListTile>(x64Row).selected, isTrue);
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
         await tester.tap(armRow);
         await tester.pump();
         expect(tester.widget<ListTile>(x64Row).selected, isFalse);

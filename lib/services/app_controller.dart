@@ -188,14 +188,22 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Dates are absent from the catalog HTML. Fetch detail HTML only after the
-  /// user selects date sorting, with at most four requests at a time.
+  /// Read published dates only for the requested selection. Old and malformed
+  /// cards still use the bounded detail queue; never infer dates from a cache.
   Future<void> loadUpdateDates(
     List<CatalogApp> apps, {
     bool retry = false,
   }) async {
     final run = ++_dateRun;
     if (retry) updateDateFailures.removeAll(apps.map((app) => app.key));
+    for (final app in apps) {
+      final value = app.catalogUpdatedAt;
+      if (value == null) continue;
+      final date = value.length == 10 ? catalogDate(value) : null;
+      if (value.isNotEmpty && date == null) continue;
+      updateDates[app.key] = date;
+      updateDateFailures.remove(app.key);
+    }
     final pending = apps
         .where(
           (app) =>
@@ -207,6 +215,7 @@ class AppController extends ChangeNotifier {
     datesDone = apps.length - pending.length;
     loadingDates = pending.isNotEmpty;
     notifyListeners();
+    if (pending.isEmpty) return;
     var next = 0;
     Future<void> worker() async {
       while (!_disposed && run == _dateRun && next < pending.length) {

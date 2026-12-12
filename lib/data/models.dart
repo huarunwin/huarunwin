@@ -52,6 +52,7 @@ class CatalogApp {
     this.environments = const [],
     this.badges = const [],
     this.versionSummary = '',
+    this.catalogUpdatedAt,
     this.description = '',
     this.icon,
     this.platforms = const [],
@@ -74,6 +75,8 @@ class CatalogApp {
   final String id, name, url, description, core, source, price;
   final ApplicationType type;
   final String alias, versionSummary;
+  // Empty means explicitly undated. Missing (older HTML) still needs detail.
+  final String? catalogUpdatedAt;
   final List<String> environments, badges;
   bool get isClient => type == ApplicationType.client;
   String get key => '${type.value}:$id';
@@ -124,6 +127,7 @@ class CatalogApp {
     'environments': environments,
     'badges': badges,
     'versionSummary': versionSummary,
+    if (catalogUpdatedAt != null) 'catalogUpdatedAt': catalogUpdatedAt,
     'name': name,
     'url': url,
     'description': description,
@@ -154,6 +158,7 @@ class CatalogApp {
     environments: List<String>.from(json['environments'] as List? ?? []),
     badges: List<String>.from(json['badges'] as List? ?? []),
     versionSummary: json['versionSummary'] as String? ?? '',
+    catalogUpdatedAt: json['catalogUpdatedAt'] as String?,
     name: json['name'] as String,
     url: json['url'] as String,
     description: json['description'] as String? ?? '',

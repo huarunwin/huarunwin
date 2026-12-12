@@ -121,6 +121,7 @@ class SiteHtmlParser {
                   .where((value) => value.isNotEmpty)
                   .toList(),
         versionSummary: text(card.querySelector('.card-decision-info')),
+        catalogUpdatedAt: card.attributes['data-updated-v1'],
         name: name,
         url: href,
         description: text(
