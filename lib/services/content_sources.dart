@@ -9,6 +9,7 @@ import 'github_acceleration.dart';
 enum ContentSourceMode {
   automatic('自动'),
   website('华润赢网站'),
+  pages('GitHub Pages'),
   github('GitHub 镜像'),
   ghproxy('GH-Proxy'),
   jsdelivr('jsDelivr 镜像');
@@ -19,6 +20,7 @@ enum ContentSourceMode {
 
 enum ContentOrigin {
   website('华润赢网站'),
+  pages('GitHub Pages'),
   github('GitHub 镜像'),
   jsdelivr('jsDelivr 镜像');
 
@@ -58,6 +60,7 @@ class ContentSources extends ChangeNotifier {
   ContentOrigin get active => switch (mode) {
     ContentSourceMode.automatic => _lastSuccessful,
     ContentSourceMode.website => ContentOrigin.website,
+    ContentSourceMode.pages => ContentOrigin.pages,
     ContentSourceMode.github ||
     ContentSourceMode.ghproxy => ContentOrigin.github,
     ContentSourceMode.jsdelivr => ContentOrigin.jsdelivr,
@@ -249,6 +252,18 @@ class ContentSources extends ChangeNotifier {
   Uri pageUri(Uri original, ContentOrigin origin) {
     if (origin == ContentOrigin.website) return original;
     final segments = original.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (origin == ContentOrigin.pages) {
+      if (segments.lastOrNull == 'index.html') {
+        segments.removeLast();
+      } else if (segments.lastOrNull?.endsWith('.html') == true) {
+        segments.last = segments.last.substring(0, segments.last.length - 5);
+      }
+      return _mirrorUri(
+        [if (segments.isEmpty) '', ...segments, ''],
+        original,
+        origin,
+      );
+    }
     if (segments.isEmpty) {
       segments.add('index.html');
     } else if (!segments.last.endsWith('.html')) {
@@ -259,6 +274,7 @@ class ContentSources extends ChangeNotifier {
 
   Uri _mirrorUri(List<String> segments, Uri original, ContentOrigin origin) {
     final (host, prefix) = switch (origin) {
+      ContentOrigin.pages => ('huarunwin.github.io', ''),
       ContentOrigin.github => (
         'raw.githubusercontent.com',
         '$mirrorRepository/$mirrorBranch',
@@ -272,7 +288,7 @@ class ContentSources extends ChangeNotifier {
     return Uri(
       scheme: 'https',
       host: host,
-      pathSegments: [...prefix.split('/'), ...segments],
+      pathSegments: [if (prefix.isNotEmpty) ...prefix.split('/'), ...segments],
       query: original.hasQuery ? original.query : null,
     );
   }

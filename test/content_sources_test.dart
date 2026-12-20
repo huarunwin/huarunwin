@@ -25,7 +25,11 @@ class MirrorAdapter implements HttpClientAdapter {
     final mirror = options.uri.host == successHost;
     return ResponseBody.fromString(
       mirror ? File('test/fixtures/catalog.html').readAsStringSync() : '',
-      mirror ? 200 : 503,
+      mirror
+          ? 200
+          : options.uri.host == 'huarunwin.github.io'
+          ? 404
+          : 503,
       headers: {
         'content-type': ['text/plain; charset=utf-8'],
       },
@@ -73,6 +77,26 @@ void main() {
       'https://cdn.jsdelivr.net/gh/huarunwin/huarunwin-static@main/apps/flclash.html?view=all',
     );
     expect(sources.pageUri(page, ContentOrigin.website), page);
+    expect(
+      sources.pageUri(page, ContentOrigin.pages).toString(),
+      'https://huarunwin.github.io/apps/flclash/?view=all',
+    );
+  });
+
+  test('fixed Pages uses directory HTML and direct images', () async {
+    await sources.select(ContentSourceMode.pages);
+    expect(sources.beginRequest().candidates, [ContentOrigin.pages]);
+    for (final path in ['/', '/vps/', '/apps/example/']) {
+      expect(
+        sources
+            .pageUri(Uri.parse('https://huarun.win$path'), sources.active)
+            .toString(),
+        'https://huarunwin.github.io$path',
+      );
+    }
+    expect(sources.imageUrls('https://huarun.win/brand/icon.svg?v=2'), [
+      'https://huarunwin.github.io/brand/icon.svg?v=2',
+    ]);
   });
 
   test('image fallback tries both GitHub routes before jsDelivr', () {
@@ -82,12 +106,14 @@ void main() {
     final raw = sources.imageUrl(original, origin: ContentOrigin.github);
     expect(sources.imageUrls(original, github: github), [
       original,
+      sources.imageUrl(original, origin: ContentOrigin.pages),
       raw,
       '${GitHubAcceleration.proxyBase}$raw',
       sources.imageUrl(original, origin: ContentOrigin.jsdelivr),
     ]);
     expect(sources.imageUrls(original), [
       original,
+      sources.imageUrl(original, origin: ContentOrigin.pages),
       raw,
       sources.imageUrl(original, origin: ContentOrigin.jsdelivr),
     ]);
@@ -110,6 +136,7 @@ void main() {
     await sources.select(ContentSourceMode.automatic);
     expect(sources.imageUrls(original, github: github), [
       original,
+      sources.imageUrl(original, origin: ContentOrigin.pages),
       raw,
       '${GitHubAcceleration.proxyBase}$raw',
       sources.imageUrl(original, origin: ContentOrigin.jsdelivr),
@@ -149,6 +176,7 @@ void main() {
         '${GitHubAcceleration.proxyBase}$raw',
         raw,
         original,
+        sources.imageUrl(original, origin: ContentOrigin.pages),
         sources.imageUrl(original, origin: ContentOrigin.jsdelivr),
       ]);
       expect(preferences.getString('contentSourceState'), sourceState);
@@ -191,6 +219,7 @@ void main() {
     expect(sources.beginRequest().candidates, [
       ContentOrigin.jsdelivr,
       ContentOrigin.website,
+      ContentOrigin.pages,
       ContentOrigin.github,
     ]);
     await sources.succeeded(
@@ -372,6 +401,7 @@ void main() {
       );
       expect(adapter.hosts, [
         'huarun.win',
+        'huarunwin.github.io',
         'raw.githubusercontent.com',
         'cdn.jsdelivr.net',
       ]);
@@ -383,6 +413,7 @@ void main() {
       await repository.catalog(refresh: true);
       expect(adapter.hosts, [
         'huarun.win',
+        'huarunwin.github.io',
         'raw.githubusercontent.com',
         'cdn.jsdelivr.net',
       ]);

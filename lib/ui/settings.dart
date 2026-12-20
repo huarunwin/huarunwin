@@ -331,8 +331,10 @@ class _ContentSourcePageState extends State<_ContentSourcePage> {
                     PageRow(
                       title: mode.label,
                       subtitle: switch (mode) {
-                        ContentSourceMode.automatic => '优先访问网站，失败后依次尝试 GitHub 镜像、GH-Proxy 和 jsDelivr；回退成功保持 2 小时。',
+                        ContentSourceMode.automatic => '优先访问网站，失败后依次尝试 GitHub Pages、GitHub 镜像、GH-Proxy 和 jsDelivr；回退成功保持 2 小时。',
                         ContentSourceMode.website => '始终从华润赢网站读取内容。',
+                        ContentSourceMode.pages =>
+                          '从 huarunwin.github.io 阅读站读取内容和图片。',
                         ContentSourceMode.github =>
                           '直连 GitHub 获取镜像内容、图片和应用内文件。',
                         ContentSourceMode.ghproxy =>

@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-20 GitHub Pages 阅读来源
+
+候选源码通过 `fvm flutter analyze --no-pub`、`fvm flutter test --no-pub --concurrency=2` 全部 594 项和 `git diff --check`。这次未发布安装包。v0.9.1 的解析器仍会漏掉超过 10 条的版本记录，不能用候选检查结果代表旧客户端。
+
+使用[公开提交 b2e0842](https://github.com/huarunwin/huarunwin-static/tree/b2e0842b076ef390082ab3859522f229a052aa5b)和本地生成的阅读站目录，分别运行 `fvm dart tool/verify_catalog.dart <快照目录>` 与 `fvm dart tool/verify_catalog.dart --pages <阅读站目录>`。两边均读出 322 个应用条目及详情、236 份版本页和 12,849 个附件，逐项核对标签、文件名、下载地址与已公开的摘要。Zarp 的 16 个版本全部保留。
+
+将两站成品按线上路径放在同一目录下，用 `fvm dart tool/verify_sections.dart <阅读站目录>` 核对 VPS 首页 48 张、机场首页 60 张卡片、下一页和各自首个详情。以上为 HTML 验证，不覆盖实机安装或每张历史图片下载。
+
 ## 2026-12-13 五类目录与公开镜像
 
 使用项目固定的 Flutter 版本通过静态分析和 591 项测试。首次运行时 AppImage 执行位测试受进程 umask 077 影响，按常规 umask 022 重新运行全套通过。用 `fvm dart tool/verify_catalog.dart ../huarunwin-static` 对应的校验器读取[固定镜像](https://github.com/huarunwin/huarunwin-static/commit/2c3dca3d0ed99732106a841610db125d730d4956)的公开 HTML，289 个条目与详情、208 个版本页和 11,287 条附件记录通过。此项检查不下载第三方附件，也不代表已执行真机安装。

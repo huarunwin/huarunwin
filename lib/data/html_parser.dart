@@ -27,6 +27,43 @@ class SiteHtmlParser {
           uri.userInfo.isNotEmpty) {
         return null;
       }
+      // A project on this host may be unrelated to the reading site.
+      if (uri.scheme == 'https' &&
+          uri.host == 'huarunwin.github.io' &&
+          !uri.hasPort &&
+          !uri.pathSegments.any(
+            (s) =>
+                s.contains('/') ||
+                s.contains('\\') ||
+                const {
+                  'buy',
+                  'account',
+                  'api',
+                  'login',
+                  'master',
+                  'corrections',
+                }.contains(s),
+          )) {
+        final path = uri.path;
+        final page =
+            path == '/' ||
+            RegExp(
+              r'^/(apps|articles|core|cores|devices|feed|history|jichang|people|platform|protocols|rules|servers|subscription-tools|vps|wiki|routers|free|open-source|closed-source|incomplete-source)(/|$)',
+            ).hasMatch(path);
+        final image = RegExp(
+          r'^/(?:(?:app-icons|app-screenshots|brand|jichang-icons|people-avatars|server-icons|subscription-tool-icons|subscription-tool-screenshots)/.+|favicon|apple-touch-icon)\.(png|jpe?g|webp|avif|gif|svg|ico)$',
+        ).hasMatch(path);
+        if (page || image) {
+          return uri
+              .replace(
+                host: origin.host,
+                path: path.length > 1 && path.endsWith('/')
+                    ? path.substring(0, path.length - 1)
+                    : path,
+              )
+              .toString();
+        }
+      }
       return uri.toString();
     } on FormatException {
       return null;
@@ -571,12 +608,9 @@ class SiteHtmlParser {
     }
     final base = Uri.parse('${app.url}/releases');
     final releases = <Uri, CatalogRelease>{};
-    for (final row
-        in root.children
-            .where(
-              (element) => element.attributes.containsKey('data-release-url'),
-            )
-            .take(10)) {
+    for (final row in root.children.where(
+      (element) => element.attributes.containsKey('data-release-url'),
+    )) {
       final page = Uri.tryParse(row.attributes['data-release-url'] ?? '');
       final tag = row.attributes['data-release-tag'];
       final published = DateTime.tryParse(

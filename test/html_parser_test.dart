@@ -6,8 +6,42 @@ import 'package:huarunwin/data/models.dart';
 
 void main() {
   final parser = SiteHtmlParser();
+  test('only trusted reading paths return to native navigation', () {
+    String? url(String value) =>
+        SiteHtmlParser.webUrl(value, SiteHtmlParser.origin);
+    for (final path in ['vps/dmit', 'jichang/example', 'apps/example']) {
+      expect(
+        url('https://huarunwin.github.io/$path/?q=1#intro'),
+        'https://huarun.win/$path?q=1#intro',
+      );
+    }
+    for (final value in [
+      'https://huarunwin.github.io/annual/',
+      'https://huarunwin.github.io/jichang/a/buy/',
+      'https://huarunwin.github.io.evil.test/vps/',
+      'http://huarunwin.github.io/vps/',
+      'https://huarunwin.github.io:8080/vps/',
+    ]) {
+      expect(url(value), value);
+    }
+  });
   String fixture(String name) =>
       File('test/fixtures/$name.html').readAsStringSync();
+  test('keeps all published versions beyond the first ten', () {
+    const app = CatalogApp(
+      id: 'example',
+      name: 'Example',
+      url: 'https://huarun.win/apps/example',
+    );
+    final rows = List.generate(
+      16,
+      (i) =>
+          '<div data-release-url="https://github.com/org/example/releases/tag/v$i" data-release-tag="v$i" data-prerelease="false" data-recommended="false" data-published-at="2026-12-01" data-collected-at="2026-12-02"></div>',
+    ).join();
+    final source =
+        '<div data-client-releases="1" data-app-slug="example">$rows</div>';
+    expect(parser.releases(source, app), hasLength(16));
+  });
   final apps = parser.catalog(fixture('catalog'));
   test('parses real static cards without JavaScript', () {
     expect(

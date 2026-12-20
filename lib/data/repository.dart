@@ -537,7 +537,9 @@ class CatalogRepository {
                   _ => false,
                 },
                 DioExceptionType.badResponse =>
-                  status == 429 || status != null && status >= 500,
+                  (origin == ContentOrigin.pages && status == 404) ||
+                      status == 429 ||
+                      status != null && status >= 500,
                 _ => false,
               };
         if (origin == candidates.last || !retryable) rethrow;
