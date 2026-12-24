@@ -9,7 +9,6 @@ import '../services/content_sources.dart';
 import '../services/download_locations.dart';
 import '../services/download_copies.dart';
 import '../services/downloads.dart';
-import '../services/github_acceleration.dart';
 import 'about_page.dart';
 import 'adaptive_dialog.dart';
 import 'app_updates.dart';
@@ -17,22 +16,10 @@ import 'components.dart';
 import 'page_components.dart';
 import 'theme.dart';
 
-String _contentSourceStatus(AppController controller) {
-  if (controller.sources.mode != ContentSourceMode.automatic) {
-    return controller.sources.mode.label;
-  }
-  final source = controller.sources.active;
-  final github = controller.repository.github;
-  if (source != ContentOrigin.github || github == null) return source.label;
-  final route = switch (github.mode) {
-    GitHubAccessMode.automatic => github.lastSuccessful(GitHubTraffic.raw),
-    GitHubAccessMode.direct => GitHubRoute.direct,
-    GitHubAccessMode.proxy => GitHubRoute.proxy,
-  };
-  return route == GitHubRoute.proxy
-      ? ContentSourceMode.ghproxy.label
-      : source.label;
-}
+String _contentSourceStatus(AppController controller) =>
+    controller.sources.mode == ContentSourceMode.automatic
+    ? controller.sources.active.label
+    : controller.sources.mode.label;
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
@@ -325,22 +312,17 @@ class _ContentSourcePageState extends State<_ContentSourcePage> {
             children: [
               PageSection(
                 title: '选择来源',
-                footer: '切换后重新加载目录、详情和图片。镜像内容可能晚于网站；更多历史版本仍需直连 GitHub。',
+                footer: '切换后重新加载目录、详情和图片。GitHub Pages 内容可能晚于网站；更多历史版本仍需直连 GitHub。',
                 children: [
                   for (final mode in ContentSourceMode.values)
                     PageRow(
                       title: mode.label,
                       subtitle: switch (mode) {
-                        ContentSourceMode.automatic => '优先访问网站，失败后依次尝试 GitHub Pages、GitHub 镜像、GH-Proxy 和 jsDelivr；回退成功保持 2 小时。',
+                        ContentSourceMode.automatic =>
+                          '优先访问网站，失败后尝试 GitHub Pages；回退成功保持 2 小时。',
                         ContentSourceMode.website => '始终从华润赢网站读取内容。',
                         ContentSourceMode.pages =>
                           '从 huarunwin.github.io 阅读站读取内容和图片。',
-                        ContentSourceMode.github =>
-                          '直连 GitHub 获取镜像内容、图片和应用内文件。',
-                        ContentSourceMode.ghproxy =>
-                          '通过 gh-proxy.com 获取镜像内容、图片和应用内 GitHub 文件。',
-                        ContentSourceMode.jsdelivr =>
-                          '通过 jsDelivr 读取同一份 GitHub 镜像。',
                       },
                       trailing: sources.mode == mode
                           ? Icon(

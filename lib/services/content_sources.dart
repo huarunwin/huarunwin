@@ -9,10 +9,7 @@ import 'github_acceleration.dart';
 enum ContentSourceMode {
   automatic('自动'),
   website('华润赢网站'),
-  pages('GitHub Pages'),
-  github('GitHub 镜像'),
-  ghproxy('GH-Proxy'),
-  jsdelivr('jsDelivr 镜像');
+  pages('GitHub Pages');
 
   const ContentSourceMode(this.label);
   final String label;
@@ -20,9 +17,7 @@ enum ContentSourceMode {
 
 enum ContentOrigin {
   website('华润赢网站'),
-  pages('GitHub Pages'),
-  github('GitHub 镜像'),
-  jsdelivr('jsDelivr 镜像');
+  pages('GitHub Pages');
 
   const ContentOrigin(this.label);
   final String label;
@@ -36,8 +31,7 @@ typedef ContentSourceRequest = ({
 
 /// Transport choices never replace the original URLs in parsed content.
 class ContentSources extends ChangeNotifier {
-  static const mirrorRepository = 'huarunwin/huarunwin-static';
-  static const mirrorBranch = 'main';
+  static const pagesHost = 'huarunwin.github.io';
   static const fallbackDuration = Duration(hours: 2);
   static const _modeKey = 'contentSourceMode';
   SharedPreferences? _preferences;
@@ -51,19 +45,12 @@ class ContentSources extends ChangeNotifier {
   VoidCallback? onRetryPrimary;
   ValueChanged<bool>? onSelectionChanged;
 
-  GitHubAccessMode get githubMode => switch (mode) {
-    ContentSourceMode.github => GitHubAccessMode.direct,
-    ContentSourceMode.ghproxy => GitHubAccessMode.proxy,
-    _ => GitHubAccessMode.automatic,
-  };
+  GitHubAccessMode get githubMode => GitHubAccessMode.automatic;
 
   ContentOrigin get active => switch (mode) {
     ContentSourceMode.automatic => _lastSuccessful,
     ContentSourceMode.website => ContentOrigin.website,
     ContentSourceMode.pages => ContentOrigin.pages,
-    ContentSourceMode.github ||
-    ContentSourceMode.ghproxy => ContentOrigin.github,
-    ContentSourceMode.jsdelivr => ContentOrigin.jsdelivr,
   };
 
   // Images and cached content keep the last working source until HTML succeeds.
@@ -125,7 +112,8 @@ class ContentSources extends ChangeNotifier {
   void restore(SharedPreferences preferences, {bool notify = false}) {
     _preferences = preferences;
     final savedMode = preferences.getString(_modeKey);
-    var nextMode =
+    // Retired mirror choices (github/ghproxy/jsdelivr) fall back to automatic.
+    final nextMode =
         ContentSourceMode.values
             .where(
               (value) =>
@@ -134,20 +122,6 @@ class ContentSources extends ChangeNotifier {
             )
             .firstOrNull ??
         ContentSourceMode.automatic;
-    // The unified choice takes precedence over both legacy preferences.
-    if (savedMode == null &&
-        (nextMode == ContentSourceMode.automatic ||
-            nextMode == ContentSourceMode.github)) {
-      try {
-        final stored = preferences.get('githubAcceleration');
-        final legacy = stored is String ? jsonDecode(stored) : null;
-        if (legacy is Map && legacy['mode'] == 'proxy') {
-          nextMode = ContentSourceMode.ghproxy;
-        }
-      } on FormatException {
-        // Invalid legacy routing does not prevent selecting a content source.
-      }
-    }
     var previous = preferences.getString('lastContentOrigin');
     DateTime? fallbackStartedAt;
     final stored = preferences.get('contentSourceState');
@@ -252,46 +226,20 @@ class ContentSources extends ChangeNotifier {
   Uri pageUri(Uri original, ContentOrigin origin) {
     if (origin == ContentOrigin.website) return original;
     final segments = original.pathSegments.where((s) => s.isNotEmpty).toList();
-    if (origin == ContentOrigin.pages) {
-      if (segments.lastOrNull == 'index.html') {
-        segments.removeLast();
-      } else if (segments.lastOrNull?.endsWith('.html') == true) {
-        segments.last = segments.last.substring(0, segments.last.length - 5);
-      }
-      return _mirrorUri(
-        [if (segments.isEmpty) '', ...segments, ''],
-        original,
-        origin,
-      );
+    if (segments.lastOrNull == 'index.html') {
+      segments.removeLast();
+    } else if (segments.lastOrNull?.endsWith('.html') == true) {
+      segments.last = segments.last.substring(0, segments.last.length - 5);
     }
-    if (segments.isEmpty) {
-      segments.add('index.html');
-    } else if (!segments.last.endsWith('.html')) {
-      segments[segments.length - 1] = '${segments.last}.html';
-    }
-    return _mirrorUri(segments, original, origin);
+    return _pagesUri([if (segments.isEmpty) '', ...segments, ''], original);
   }
 
-  Uri _mirrorUri(List<String> segments, Uri original, ContentOrigin origin) {
-    final (host, prefix) = switch (origin) {
-      ContentOrigin.pages => ('huarunwin.github.io', ''),
-      ContentOrigin.github => (
-        'raw.githubusercontent.com',
-        '$mirrorRepository/$mirrorBranch',
-      ),
-      ContentOrigin.jsdelivr => (
-        'cdn.jsdelivr.net',
-        'gh/$mirrorRepository@$mirrorBranch',
-      ),
-      ContentOrigin.website => throw ArgumentError.value(origin),
-    };
-    return Uri(
-      scheme: 'https',
-      host: host,
-      pathSegments: [if (prefix.isNotEmpty) ...prefix.split('/'), ...segments],
-      query: original.hasQuery ? original.query : null,
-    );
-  }
+  Uri _pagesUri(List<String> segments, Uri original) => Uri(
+    scheme: 'https',
+    host: pagesHost,
+    pathSegments: segments,
+    query: original.hasQuery ? original.query : null,
+  );
 
   bool isSiteImage(Uri uri) =>
       uri.scheme == 'https' &&
@@ -318,27 +266,12 @@ class ContentSources extends ChangeNotifier {
         (origin ?? active) == ContentOrigin.website) {
       return original;
     }
-    return _mirrorUri(uri.pathSegments, uri, origin ?? active).toString();
+    return _pagesUri(uri.pathSegments, uri).toString();
   }
 
   List<String> imageUrls(String original, {GitHubAcceleration? github}) {
     final uri = Uri.tryParse(original);
     if (uri == null || !isSiteImage(uri)) return [original];
-    return [
-      for (final origin in candidates)
-        if (origin == ContentOrigin.github && mode == ContentSourceMode.ghproxy)
-          GitHubAcceleration.transport(
-            Uri.parse(imageUrl(original, origin: origin)),
-            GitHubRoute.proxy,
-          ).toString()
-        else if (origin == ContentOrigin.github &&
-            mode == ContentSourceMode.automatic &&
-            github != null)
-          ...github
-              .imageUris(Uri.parse(imageUrl(original, origin: origin)))
-              .map((uri) => uri.toString())
-        else
-          imageUrl(original, origin: origin),
-    ];
+    return [for (final origin in candidates) imageUrl(original, origin: origin)];
   }
 }

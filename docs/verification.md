@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-24 移除旧静态镜像内容源
+
+移除 `huarunwin/huarunwin-static` 对应的 `GitHub 镜像`、`GH-Proxy` 与 `jsDelivr 镜像` 内容来源，保留“自动（华润赢网站 → GitHub Pages）”“华润赢网站”“GitHub Pages”三个选项；已保存的旧内容源偏好升级时自动迁回自动模式，客户端更新与 GitHub Release 安装包下载继续保留直连与 GH-Proxy 自动回退。
+
+本地通过 `fvm flutter analyze`（0 issue）、`fvm flutter test` 全部 588 项以及 `git diff --check`。覆盖自动与固定来源、两小时回退保持、已退役偏好迁移、Hub/Release 下载自动加速保持及仓库回退到 `huarunwin.github.io`。本次未发布安装包或执行真机安装。
+
 ## 2026-12-20 GitHub Pages 阅读来源
 
 候选源码通过 `fvm flutter analyze --no-pub`、`fvm flutter test --no-pub --concurrency=2` 全部 594 项和 `git diff --check`。这次未发布安装包。v0.9.1 的解析器仍会漏掉超过 10 条的版本记录，不能用候选检查结果代表旧客户端。

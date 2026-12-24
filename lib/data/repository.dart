@@ -453,53 +453,37 @@ class CatalogRepository {
       try {
         // Bound the whole attempt, including request preparation and redirects.
         // Its timeout must not cancel other pages or the next content source.
-        final response =
-            await (origin == ContentOrigin.github && github != null
-                    ? github!.readRaw<Response<String>>(
-                        client,
-                        transport,
-                        cancelToken: cancellation,
-                        maxBytes: maxPageBytes,
-                        timeout: _contentRequestTimeout,
-                        connectTimeout: _contentConnectTimeout,
-                        decode: (response) => response,
-                      )
-                    : client.getUri<String>(
-                        transport,
-                        cancelToken: cancellation,
-                        options: Options(
-                          responseType: ResponseType.plain,
-                          connectTimeout: _contentConnectTimeout,
-                          sendTimeout: _contentConnectTimeout,
-                          receiveTimeout: _contentRequestTimeout,
-                        ),
-                      ))
-                .timeout(
+        final response = await client
+            .getUri<String>(
+              transport,
+              cancelToken: cancellation,
+              options: Options(
+                responseType: ResponseType.plain,
+                connectTimeout: _contentConnectTimeout,
+                sendTimeout: _contentConnectTimeout,
+                receiveTimeout: _contentRequestTimeout,
+              ),
+            )
+            .timeout(
+              _contentRequestTimeout,
+              onTimeout: () {
+                cancellation.cancel('Content source request timed out');
+                throw TimeoutException(
+                  'Content source request timed out',
                   _contentRequestTimeout,
-                  onTimeout: () {
-                    cancellation.cancel('Content source request timed out');
-                    throw TimeoutException(
-                      'Content source request timed out',
-                      _contentRequestTimeout,
-                    );
-                  },
                 );
+              },
+            );
         _checkRevision(revision);
         final data = response.data;
         final type = response.headers.value('content-type') ?? '';
         final validLocation = origin == ContentOrigin.website
             ? SiteRoutes.isNative(response.realUri)
-            : (origin == ContentOrigin.github && github != null
-                          ? GitHubAcceleration.originalUri(response.realUri)
-                          : response.realUri)
-                      .removeFragment() ==
-                  transport.removeFragment();
+            : response.realUri.removeFragment() == transport.removeFragment();
         if (!validLocation ||
             data == null ||
             utf8.encode(data).length > maxPageBytes ||
-            !(type.contains('text/html') ||
-                origin != ContentOrigin.website &&
-                    type.contains('text/plain'))) {
+            !type.contains('text/html')) {
           throw const PageFormatException('内容来源返回了非预期的页面，请稍后重试。');
         }
         return (
@@ -511,37 +495,32 @@ class CatalogRepository {
       } on TimeoutException {
         _checkRevision(revision);
         if (origin == candidates.last) rethrow;
-      } on GitHubTransportException {
-        _checkRevision(revision);
-        if (origin == candidates.last) rethrow;
       } on DioException catch (error) {
         _checkRevision(revision);
         final status = error.response?.statusCode;
-        final retryable = origin == ContentOrigin.github && github != null
-            ? GitHubAcceleration.retryable(error)
-            : switch (error.type) {
-                DioExceptionType.connectionTimeout ||
-                DioExceptionType.sendTimeout ||
-                DioExceptionType.receiveTimeout ||
-                DioExceptionType.transformTimeout ||
-                DioExceptionType.connectionError => true,
-                // Dart reports a peer disconnect during TLS setup as a handshake
-                // error, which Dio wraps as unknown rather than connectionError.
-                // Match that disconnect only; certificate/TLS failures stay fatal.
-                DioExceptionType.unknown => switch (error.error) {
-                  HandshakeException(
-                    message: 'Connection terminated during handshake',
-                    osError: null,
-                  ) =>
-                    true,
-                  _ => false,
-                },
-                DioExceptionType.badResponse =>
-                  (origin == ContentOrigin.pages && status == 404) ||
-                      status == 429 ||
-                      status != null && status >= 500,
-                _ => false,
-              };
+        final retryable = switch (error.type) {
+          DioExceptionType.connectionTimeout ||
+          DioExceptionType.sendTimeout ||
+          DioExceptionType.receiveTimeout ||
+          DioExceptionType.transformTimeout ||
+          DioExceptionType.connectionError => true,
+          // Dart reports a peer disconnect during TLS setup as a handshake
+          // error, which Dio wraps as unknown rather than connectionError.
+          // Match that disconnect only; certificate/TLS failures stay fatal.
+          DioExceptionType.unknown => switch (error.error) {
+            HandshakeException(
+              message: 'Connection terminated during handshake',
+              osError: null,
+            ) =>
+              true,
+            _ => false,
+          },
+          DioExceptionType.badResponse =>
+            (origin == ContentOrigin.pages && status == 404) ||
+                status == 429 ||
+                status != null && status >= 500,
+          _ => false,
+        };
         if (origin == candidates.last || !retryable) rethrow;
       } finally {
         _pendingRequests.remove(cancellation);

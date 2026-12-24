@@ -1,6 +1,6 @@
 # 客户端隐私说明
 
-最后更新：2026-10-24
+最后更新：2026-12-24
 
 本说明适用于华润赢客户端本身。客户端访问的网站、GitHub、应用商店、Telegram 以及其他外部链接各自适用其服务方的隐私政策；客户端不会替这些服务方作出承诺。
 
@@ -14,10 +14,10 @@
 
 客户端可能请求以下地址：
 
-- 浏览目录时按“内容来源”设置从 `huarun.win`、`huarunwin.github.io`、`raw.githubusercontent.com/huarunwin/huarunwin-static/main/` 或 `cdn.jsdelivr.net/gh/huarunwin/huarunwin-static@main/` 获取公开 HTML 和站内图片，更新排序或本机应用版本检查时按需获取相关详情 HTML，打开版本选择时按需获取独立版本 HTML；自动模式在网络失败时可能依次尝试网站、GitHub 直连、GH-Proxy 和 jsDelivr，外部图片仍由原服务提供；
+- 浏览目录时按“内容来源”设置从 `huarun.win` 或 `huarunwin.github.io` 获取公开 HTML 和站内图片，更新排序或本机应用版本检查时按需获取相关详情 HTML，打开版本选择时按需获取独立版本 HTML；自动模式在网络失败时可能从网站回退至 GitHub Pages，外部图片仍由原服务提供；
 - 启动时自动从公开仓库 `huarunwin-hub` 检查客户端更新，设置中的手动检查、查看或刷新更新日志也会请求该来源；
 - 用户选择的 GitHub Release 页面、附件或应用官方渠道；
-- 按统一“内容来源”选择，通过 `gh-proxy.com` 转发公开 GitHub Raw 文本、GitHub 内容镜像的站内图片及应用内文件下载；默认自动模式在直连失败后可能使用该服务，目录／更新信息与文件下载分别保持回退线路 2 小时。镜像图片跟随 Raw 线路并允许单张图片回退，不改变全局保持时间；官网、GitHub Pages、jsDelivr 和外部图片不经过该代理，GitHub 版本列表继续直连；
+- 客户端更新信息（`huarunwin-hub` Raw 文本）与应用内 GitHub 文件下载在直连失败后可能自动通过 `gh-proxy.com` 转发，各自保持回退线路 2 小时；官网、GitHub Pages 和外部图片不经过该代理，GitHub 版本列表继续直连；
 - 用户主动打开的其他网站、系统浏览器、应用商店和 Telegram 链接。
 
 这些服务通常能够看到标准网络请求信息，例如 IP 地址、时间、请求地址和 User-Agent。详情与安装包请求可能使服务方推知用户关注或已安装的应用，但客户端不会上传本机应用清单或下载历史文件。

@@ -6,9 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 bool _isGitHubTransport(Uri uri) =>
-    uri.host == 'github.com' ||
-    uri.host == 'raw.githubusercontent.com' ||
-    uri.host == 'cdn.jsdelivr.net';
+    uri.host == 'github.com' || uri.host == 'raw.githubusercontent.com';
 
 /// Public paths are useful for diagnosis; credentials, queries, fragments and
 /// non-mirror redirect destinations must not appear in the debug output.
