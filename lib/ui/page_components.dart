@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'mac_window.dart';
 import 'page_bar.dart';
@@ -110,12 +110,14 @@ class PageHeader extends StatelessWidget {
     required this.title,
     this.actions = const [],
     this.showBackButton = false,
+    this.onBack,
     this.titleStyle,
   });
 
   final String title;
   final List<Widget> actions;
   final bool showBackButton;
+  final VoidCallback? onBack;
   final TextStyle? titleStyle;
 
   @override
@@ -134,12 +136,13 @@ class PageHeader extends StatelessWidget {
           ),
           child: Row(
             children: [
-              if (showBackButton && Navigator.canPop(context)) ...[
+              if (onBack != null ||
+                  (showBackButton && Navigator.canPop(context))) ...[
                 PageBarButton(
                   child: IconButton(
                     tooltip: MaterialLocalizations.of(context)
                         .backButtonTooltip,
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: onBack ?? () => Navigator.of(context).maybePop(),
                     icon: Icon(
                       Directionality.of(context) == TextDirection.rtl
                           ? Icons.chevron_right_rounded

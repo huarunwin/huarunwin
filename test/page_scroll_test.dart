@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
@@ -16,6 +15,7 @@ import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/settings.dart';
 import 'package:huarunwin/ui/site_page.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const app = CatalogApp(

@@ -9,8 +9,10 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import androidx.core.content.ContextCompat
+import win.huarun.huarunwin.proxy.ProxyChannel
 
 class MainActivity : FlutterActivity() {
+    private var proxy: ProxyChannel? = null
     private var installer: ApkInstaller? = null
     private var installerChannel: MethodChannel? = null
     private var incoming: IncomingApks? = null
@@ -29,6 +31,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         incoming?.accept(intent)
+        proxy?.onNewIntent(intent)
         if (intent.action == DownloadForegroundService.OPEN) {
             downloadChannel?.invokeMethod("openDownloads", null)
         }
@@ -36,6 +39,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        proxy = ProxyChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         installerChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "win.huarun/installer",
@@ -86,14 +90,27 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        proxy?.refreshNotificationPermission()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        proxy?.refreshNotificationPermission()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        proxy?.onActivityResult(requestCode, resultCode, data)
         installer?.onActivityResult(requestCode, resultCode, data)
         copies?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         DownloadForegroundService.stop(this)
+        proxy?.dispose()
+        proxy = null
         DownloadForegroundService.onStopped = null
         downloadChannel?.setMethodCallHandler(null)
         downloadChannel = null

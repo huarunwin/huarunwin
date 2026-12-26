@@ -1,6 +1,6 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/site_parser.dart';
@@ -312,7 +312,8 @@ class _ContentSourcePageState extends State<_ContentSourcePage> {
             children: [
               PageSection(
                 title: '选择来源',
-                footer: '切换后重新加载目录、详情和图片。GitHub Pages 内容可能晚于网站；更多历史版本仍需直连 GitHub。',
+                footer:
+                    '切换后重新加载目录、详情和图片。GitHub Pages 内容可能晚于网站；更多历史版本仍需直连 GitHub。',
                 children: [
                   for (final mode in ContentSourceMode.values)
                     PageRow(
@@ -434,13 +435,13 @@ class _DownloadDirectoryPageState extends State<_DownloadDirectoryPage> {
         final current = widget.locations.directory;
         final initial = await current.exists() ? current.path : null;
         if (!mounted) return;
-        final selected = await FilePicker.getDirectoryPath(
+        final selected = await FilePicker.pickDirectory(
           dialogTitle: '选择下载目录',
           initialDirectory: initial,
         );
         if (selected == null || !mounted) return;
         selecting = false;
-        await widget.locations.selectDirectory(selected);
+        await widget.locations.selectDirectory(selected.toFilePath());
       }
       _message(
         widget.copies == null

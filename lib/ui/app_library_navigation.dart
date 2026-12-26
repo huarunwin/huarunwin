@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// Lets download actions on pushed routes return to the shared library tab.
+/// Lets download actions on pushed routes open the shared library.
 class AppLibraryNavigation extends InheritedWidget {
   const AppLibraryNavigation({
     super.key,

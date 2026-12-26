@@ -10,6 +10,13 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "build/release/packages"
+OFFLINE_DOCUMENTS = ("LICENSE", "assets/licenses/flclash.txt", "assets/licenses/concord.txt", "docs/privacy.md")
+
+
+def verify_documents(assets):
+    for name in OFFLINE_DOCUMENTS:
+        if (Path(assets) / name).read_bytes() != (ROOT / name).read_bytes():
+            raise ValueError(f"Missing or stale offline document: {name}")
 
 
 def run(*args, **kwargs):
@@ -59,6 +66,8 @@ def package(architecture):
     os.environ["FLUTTER_XCODE_ARCHS"] = "arm64" if architecture == "arm64" else "x86_64"
     os.environ["FLUTTER_XCODE_EXCLUDED_ARCHS"] = "x86_64" if architecture == "arm64" else "arm64"
     flutter("build", "macos", *flags)
+    verify_documents(ROOT / "build/macos/Build/Products/Release/华润赢.app/Contents/Frameworks/"
+                     "App.framework/Resources/flutter_assets")
     run("bash", ROOT / "tool/ci/package_macos.sh",
         env={**os.environ, "ASSET_STEM": info["asset_stem"] + f"-macos-{architecture}",
              "MACOS_ARCH": architecture})
@@ -71,6 +80,7 @@ def package_linux():
              f'--dart-define=HUARUNWIN_VERSION={info["app_version"]}',
              f'--dart-define=HUARUNWIN_UPDATE_CHANNEL={info["update_channel"]}')
     flutter("build", "linux", *flags)
+    verify_documents(ROOT / "build/linux/x64/release/bundle/data/flutter_assets")
     run("bash", ROOT / "tool/ci/package_linux.sh",
         env={**os.environ, "ASSET_STEM": info["asset_stem"]})
 
@@ -78,6 +88,9 @@ def package_linux():
 def main():
     os.chdir(ROOT)
     command = sys.argv[1] if len(sys.argv) >= 2 else ""
+    if command == "verify-documents" and len(sys.argv) == 3:
+        verify_documents(sys.argv[2])
+        return
     if command == "package" and len(sys.argv) == 3:
         package(sys.argv[2])
         return

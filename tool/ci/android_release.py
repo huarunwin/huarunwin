@@ -12,13 +12,15 @@ import sys
 import tempfile
 import zipfile
 
-from build import flutter_command
+from build import OFFLINE_DOCUMENTS, flutter_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
 APPLICATION_ID = "win.huarun.huarunwin"
 ABIS = {"armeabi-v7a": "armv7", "arm64-v8a": "arm64", "x86_64": "x64"}
-# Flutter 3.47.6 split APK codes: ABI_VERSION * 1000 + build number.
+ELF_TYPES = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86_64": (2, 62)}
+PROXY_LIBRARIES = ("libconcord.so", "libconcord_tsnet.so", "libcore_jni.so")
+# Flutter 3.50.3 split APK codes: ABI_VERSION * 1000 + build number.
 # Recheck the pinned Flutter Gradle plugin when upgrading .fvmrc.
 ABI_VERSION_OFFSETS = {"armeabi-v7a": 1000, "arm64-v8a": 2000, "x86_64": 4000}
 SECRETS = ("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS",
@@ -53,15 +55,82 @@ def property_value(value: str) -> str:
     return "".join(encoded)
 
 
-def sdk_tool(name: str) -> Path:
+def android_sdk() -> Path:
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not sdk:
         raise ValueError("Set ANDROID_HOME to the Android SDK")
-    candidates = [path for path in (Path(sdk) / "build-tools").glob(f"*/{name}")
+    return Path(sdk)
+
+
+def sdk_tool(name: str) -> Path:
+    candidates = [path for path in (android_sdk() / "build-tools").glob(f"*/{name}")
                   if re.fullmatch(r"\d+(?:\.\d+)*", path.parent.name)]
     if not candidates:
         raise ValueError(f"Android SDK build-tools must provide {name}")
     return max(candidates, key=lambda path: tuple(map(int, path.parent.name.split("."))))
+
+
+def verify_release_libraries(apk: Path, abi: str) -> None:
+    """zipalign checks ZIP offsets, not the LOAD segments of the packaged libraries."""
+    toolchains = android_sdk() / "ndk/28.2.13676358/toolchains/llvm/prebuilt"
+    reader = next(toolchains.glob("*/bin/llvm-readelf"), None)
+    if not reader:
+        raise ValueError("Install the pinned Android NDK with llvm-readelf")
+    with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temp:
+        entries = [entry for entry in archive.infolist()
+                   if entry.filename.startswith(f"lib/{abi}/") and entry.filename.endswith(".so")]
+        names = {entry.filename for entry in entries}
+        required = {f"lib/{abi}/{name}" for name in ("libapp.so", "libflutter.so", *PROXY_LIBRARIES)}
+        if len(names) != len(entries) or not required.issubset(names):
+            raise ValueError("Missing or duplicate native libraries in the release APK")
+        library = Path(temp) / "library.so"
+        for entry in entries:
+            with archive.open(entry) as source, library.open("wb") as target:
+                shutil.copyfileobj(source, target)
+            headers = subprocess.check_output([reader, "-lW", library], text=True)
+            loads = [line.split() for line in headers.splitlines() if line.strip().startswith("LOAD ")]
+            if not loads or any(int(row[-1], 16) < 16384 for row in loads):
+                raise ValueError(f"APK library does not support 16 KiB pages: {entry.filename}")
+
+
+def verify_payload(apk: Path, abi: str, manifest: str) -> None:
+    """Verify the shipped split rather than an intermediate jniLibs directory."""
+    with zipfile.ZipFile(apk) as archive:
+        names = archive.namelist()
+        architectures = {name.split('/')[1] for name in names
+                         if name.startswith('lib/') and name.endswith('.so')}
+        if architectures != {abi}:
+            raise ValueError("APK native architecture does not match its asset name")
+        libraries = [name for name in names if name.startswith("lib/") and name.endswith(".so")]
+        for library in PROXY_LIBRARIES:
+            if libraries.count(f"lib/{abi}/{library}") != 1:
+                raise ValueError(f"Missing or duplicate proxy library: {library}")
+        for path in libraries:
+            with archive.open(path) as stream:
+                header = stream.read(20)
+            if (len(header) < 20 or header[:4] != b"\x7fELF" or header[5] != 1 or
+                    (header[4], int.from_bytes(header[18:20], "little")) != ELF_TYPES[abi]):
+                raise ValueError(f"Wrong ELF architecture: {path}")
+        for name in OFFLINE_DOCUMENTS:
+            path = "assets/flutter_assets/" + name
+            if names.count(path) != 1 or archive.read(path) != (ROOT / name).read_bytes():
+                raise ValueError(f"Missing or stale offline document: {name}")
+    # Stop at the next sibling. Permissions or exported flags on a receiver
+    # following this service must not satisfy the service's own checks.
+    services = re.finditer(r"^( *)E: service\b(.*?)(?=^\1E: |\Z)", manifest, re.M | re.S)
+    vpn = []
+    for service in services:
+        block = service[2]
+        attributes = re.split(r"(?m)^ *E: ", block, maxsplit=1)[0]
+        if re.search(r'android:name\([^)]+\)="' + re.escape(APPLICATION_ID + '.proxy.ProxyVpnService') + '"', attributes):
+            vpn.append((attributes, block))
+    if len(vpn) != 1:
+        raise ValueError("Expected one Android VPN service")
+    attributes, block = vpn[0]
+    if (not re.search(r'android:permission\([^)]+\)="android\.permission\.BIND_VPN_SERVICE"', attributes)
+            or not re.search(r"android:exported\([^)]+\)=\(type 0x12\)0x0\b", attributes)
+            or not re.search(r'E: action\b[^\n]*\n *A: android:name\([^)]+\)="android\.net\.VpnService"', block)):
+        raise ValueError("Missing or unsafe Android VPN service")
 
 
 def verify_apk(apk: Path, version: str, build_number: int,
@@ -87,11 +156,10 @@ def verify_apk(apk: Path, version: str, build_number: int,
     if (not package or package[1] != APPLICATION_ID or package[3] != version
             or int(package[2]) != build_number + ABI_VERSION_OFFSETS[abi]):
         raise ValueError("APK application ID, version name or version code does not match this release")
-    with zipfile.ZipFile(apk) as archive:
-        architectures = {name.split('/')[1] for name in archive.namelist()
-                         if name.startswith('lib/') and name.endswith('.so')}
-    if architectures != {abi}:
-        raise ValueError("APK native architecture does not match its asset name")
+    manifest = subprocess.run([str(sdk_tool("aapt")), "dump", "xmltree", str(apk), "AndroidManifest.xml"],
+                              text=True, capture_output=True, check=True).stdout
+    verify_payload(apk, abi, manifest)
+    subprocess.run([str(sdk_tool("zipalign")), "-c", "-P", "16", "4", str(apk)], check=True)
     return {"file": apk.name, "platform": "Android", "arch": ABIS[abi],
             "applicationId": package[1], "version": package[3], "versionCode": int(package[2]),
             "certificateSha256": expected_certificate,
@@ -134,6 +202,7 @@ def package() -> None:
                 source = ROOT / f"build/app/outputs/flutter-apk/app-{abi}-release.apk"
                 record = verify_apk(source, info["app_version"], int(info["build_number"]), expected, abi,
                                     channel=info["update_channel"])
+                verify_release_libraries(source, abi)
                 target = output / f'{info["asset_stem"]}-android-{abi}.apk'
                 shutil.copyfile(source, target)
                 record["file"] = target.name

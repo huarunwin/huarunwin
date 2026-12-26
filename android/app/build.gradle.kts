@@ -57,13 +57,42 @@ tasks.register("verifyReleaseSigning") {
     }
 }
 
+val proxyLibraries = rootProject.file("../build/proxy/jniLibs")
+val proxyTargets = mapOf(
+    "android-arm" to "armeabi-v7a",
+    "android-arm64" to "arm64-v8a",
+    "android-x64" to "x86_64",
+)
+val targetPlatforms = providers.gradleProperty("target-platform")
+    .orElse(proxyTargets.keys.joinToString(","))
+val verifyProxyLibraries by tasks.registering {
+    val platforms = targetPlatforms.get().split(",").map { proxyTargets.getValue(it) }
+    val directory = proxyLibraries
+    doLast {
+        val missing = platforms.filter { abi ->
+            listOf("libconcord.so", "libconcord_tsnet.so", "libcore_jni.so").any { name ->
+                val library = directory.resolve(abi).resolve(name)
+                !library.isFile || library.length() == 0L
+            }
+        }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Missing Android proxy libraries. From the repository root run " +
+                    "python3 tool/build_proxy_android.py " + missing.joinToString(" ") { "--abi $it" } +
+                    ". See docs/development.md.",
+            )
+        }
+    }
+}
+
 tasks.configureEach {
     if (name == "preReleaseBuild") dependsOn("verifyReleaseSigning")
+    if (name == "preBuild") dependsOn(verifyProxyLibraries)
 }
 
 android {
     namespace = "win.huarun.huarunwin"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -71,6 +100,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("main").jniLibs.srcDir(proxyLibraries)
     packaging.resources.merges += "META-INF/LICENSE.md"
     packaging.resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
 
@@ -80,7 +110,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 37
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -122,6 +152,7 @@ val androidArscLibrary by tasks.registering(Jar::class) {
 
 dependencies {
     implementation("androidx.core:core:1.13.1")
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.android.tools.build:apksig:8.5.2")
     arscLibrary("io.github.reandroid:ARSCLib:1.4.0")
     implementation(files(androidArscLibrary))

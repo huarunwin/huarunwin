@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/catalog_filters.dart';
 import 'package:huarunwin/data/html_parser.dart';
@@ -14,8 +13,10 @@ import 'package:huarunwin/services/app_controller.dart';
 import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/app_download_button.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'material_tooltip.dart';
 import 'repository_test.dart' show HtmlAdapter;
 
 const apps = [
@@ -193,7 +194,7 @@ void main() {
         expect(find.text('Deck Plugin'), findsOneWidget);
         expect(find.text('Desktop Linux'), findsNothing);
         expect(repository.calls, [CatalogDevice.steamDeck]);
-        expect(find.byTooltip('平台与设备：Steam Deck'), findsOneWidget);
+        expect(materialTooltip('平台与设备：Steam Deck'), findsOneWidget);
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('catalog-platform-menu')),

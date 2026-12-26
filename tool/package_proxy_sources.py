@@ -1,0 +1,141 @@
+"""Collect pinned source distributions alongside the client source link in a Release.
+
+Only add verified upstream archives. Never archive a build directory, home,
+private checkout, environment, or a command's raw metadata.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+
+from build_proxy_android import OUTPUT, REV, ROOT, RUST, TARGETS, digest, download_verified, sources
+
+PRISM = "c661c8040033daac613f12e8bedae0f4d061e69f"
+PRISM_SHA = "a9ddcdf48f9de00bb2d28a430fa80e2b4d3b464745e31ab553448e39160c82bd"
+GSON = "gson-2.11.0-sources.jar"
+GSON_SHA = "49a853f71bc874ee1898a4ad5009b57d0c536e5a998b3890253ffbf4b7276ad3"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def run(directory: Path, *command: str) -> str:
+    return subprocess.check_output(command, cwd=directory, text=True, env=dict(
+        os.environ, RUSTUP_TOOLCHAIN=RUST, GOTOOLCHAIN="local", GOTELEMETRY="off",
+    ))
+
+
+def rust_sources(directory: Path):
+    args = ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "host-tuple"]
+    for target, _ in TARGETS.values():
+        args += ["--filter-platform", target]
+    metadata = json.loads(run(directory, *args))
+    lock = (directory / "Cargo.lock").read_text()
+    for package in metadata["packages"]:
+        if package["source"] is None:
+            continue  # Local crate included in the client or Concord source.
+        if package["source"] != CRATES_IO:
+            raise ValueError("Unexpected Cargo registry")
+        name, version = package["name"], package["version"]
+        source = Path(package["manifest_path"]).parent
+        path = source.parents[2] / "cache" / source.parent.name / f"{name}-{version}.crate"
+        checksum = digest(path)
+        entry = f'name = "{name}"\nversion = "{version}"\nsource = "{CRATES_IO}"\nchecksum = "{checksum}"'
+        if entry not in lock:
+            raise ValueError(f"Unverified Cargo source: {name} {version}")
+        yield "cargo/" + path.name, path, package["license"]
+
+
+def go_sources(directory: Path):
+    sums = set((directory / "go.sum").read_text().splitlines())
+    modules = run(directory, "go", "mod", "download", "-json").strip()
+    run(directory, "go", "mod", "verify")
+    root = Path(run(directory, "go", "env", "GOMODCACHE").strip()).resolve() / "cache/download"
+    decoder = json.JSONDecoder()
+    while modules:
+        item, end = decoder.raw_decode(modules)
+        modules = modules[end:].lstrip()
+        if f'{item["Path"]} {item["Version"]} {item["Sum"]}' not in sums:
+            raise ValueError("Unpinned Go source")
+        path = Path(item["Zip"]).resolve()
+        name = path.relative_to(root)
+        if name.suffix != ".zip" or path.is_symlink():
+            raise ValueError("Unexpected Go source archive")
+        yield "go/" + name.as_posix(), path
+
+
+def include(archive, name, data):
+    member = tarfile.TarInfo("proxy-source/" + name)
+    member.size = len(data)
+    archive.addfile(member, io.BytesIO(data))
+
+
+def package(cache: Path, output: Path):
+    core = sources(cache)
+    if PRISM not in (ROOT / "pubspec.lock").read_text():
+        raise ValueError("Check the Prism UI source pin against pubspec.lock")
+    if (ROOT / "assets/licenses/concord.txt").read_bytes() != (core / "THIRD_PARTY_NOTICES.md").read_bytes():
+        raise ValueError("Concord source and bundled notices differ")
+    files = {
+        f"concord-{REV}.tar.gz": cache / f"concord-{REV}.tar.gz",
+        f"prism_ui-{PRISM}.tar.gz": download_verified(
+            cache / f"prism_ui-{PRISM}.tar.gz",
+            f"https://codeload.github.com/chen08209/prism_ui/tar.gz/{PRISM}", PRISM_SHA),
+        GSON: download_verified(cache / GSON,
+            f"https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/{GSON}", GSON_SHA),
+    }
+    licenses = {}
+    for directory in (core, ROOT / "android/proxy/jni"):
+        for name, path, license_id in rust_sources(directory):
+            files[name] = path
+            licenses[name] = license_id
+    go = dict(go_sources(core / "crates/tsnet/go"))
+    if not go or not licenses:
+        raise ValueError("Empty native dependency set")
+    files.update(go)
+    print(f"Verified {len(licenses)} crate sources and {len(go)} Go module sources")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        bundle = Path(temp) / "bundle.tar.gz"
+        with tarfile.open(bundle, "w:gz", compresslevel=1) as archive:
+            checksums = []
+            for name, path in sorted(files.items()):
+                data = path.read_bytes()
+                checksums.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+                include(archive, name, data)
+            include(archive, "SHA256SUMS", "".join(checksums).encode())
+            include(archive, "cargo-licenses.json", json.dumps(licenses, indent=2, sort_keys=True).encode())
+            for name in ("assets/licenses/flclash.txt", "assets/licenses/concord.txt", "docs/development.md"):
+                include(archive, name, (ROOT / name).read_bytes())
+            include(archive, "README.txt", (
+                "本包与同一次发布说明中的客户端源码 ZIP 配套使用。构建步骤见 docs/development.md。\n"
+                "客户端源码含修改后的 Flutter 代码、Android 服务、FlClash JNI 和构建脚本。\n"
+                "本包保留 Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
+                "各组件许可与版权声明见原始归档及 assets/licenses。核对请运行 sha256sum -c SHA256SUMS。\n"
+            ).encode())
+        bundle.replace(output)
+    print(output.name, digest(output))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache", type=Path, default=OUTPUT / "native")
+    parser.add_argument("--output", type=Path, help="Local verification output path")
+    args = parser.parse_args()
+    output = args.output
+    if output is None:
+        stem = json.loads((ROOT / "build/release/metadata.json").read_text())["asset_stem"]
+        if not re.fullmatch(r"HuarunWin-[0-9A-Za-z.-]+", stem):
+            raise ValueError("Invalid release stem")
+        output = ROOT / "build/release/packages" / f"{stem}-proxy-source.tar.gz"
+    package(args.cache.resolve(), output.resolve())
+
+
+if __name__ == "__main__":
+    main()

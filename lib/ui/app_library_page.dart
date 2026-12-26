@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../data/models.dart';
@@ -29,6 +29,7 @@ class AppLibraryPage extends StatefulWidget {
     required this.controller,
     required this.manager,
     this.showBackButton = false,
+    this.onBack,
     this.initialSection = LibrarySection.all,
     this.selectionRevision = 0,
     this.active = true,
@@ -37,6 +38,7 @@ class AppLibraryPage extends StatefulWidget {
   final AppController controller;
   final DownloadManager manager;
   final bool showBackButton;
+  final VoidCallback? onBack;
   final LibrarySection initialSection;
   final int selectionRevision;
   final bool active;
@@ -405,6 +407,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
                                   .textTheme
                                   .headlineMedium,
                               showBackButton: widget.showBackButton,
+                              onBack: widget.onBack,
                               actions: [
                                 if (_platform == 'Windows')
                                   IconButton(

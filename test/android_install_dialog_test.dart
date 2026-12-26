@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/services/android_package.dart';
@@ -8,6 +7,7 @@ import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/adaptive_dialog.dart';
 import 'package:huarunwin/ui/android_install_dialog.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   final task = DownloadTask(

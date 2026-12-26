@@ -12,8 +12,8 @@
 - 推送正式 tag：仅接受 `vX.Y.Z`，例如 `v0.1.0`、`v1.2.3`。三段数字不得有前导零，不接受缺少 `v`、额外版本段、`-rc.1` 或 `+构建号` 等格式。工作流按三段数字 tag 筛选，在安装工具链前核对格式及公开 Hub `api/updates.json` 的 `release.releases` 中对应的唯一、非空日志。Hub 缺少版本、日志无效或读取失败均停止构建。`pre` 是 dev 自动维护的唯一例外，不触发新构建；dev／PR 不要求 Hub 预备日志，测试包统一由 dev 发布。
 - 支持手动运行 dev 或 tag；main 及其他分支手动运行时跳过所有任务，发布脚本也拒绝这些分支生成发布元数据。main 推送和面向 main 的 PR 不触发工作流。检查、测试、Android 签名校验、Linux 打包及启动检查、Mac 及 Windows 打包全部成功后才更新 Release。安装包先上传成功，再替换旧说明、清理旧附件；上传失败保留上一版。
 - dev 推送与面向 dev 的 PR 仅修改 Markdown 文档、`docs/` 资料或 `.gitignore` 时不触发工作流；`docs/privacy.md` 是随包资源，单独保留构建触发。源码、测试、构建脚本、工作流、依赖配置、资源和 `LICENSE` 等其他文件的变更仍触发检查与编译。路径筛选不影响版本 tag 推送和手动运行。
-- 产物为 Android `armeabi-v7a`、`arm64-v8a`、`x86_64` 三份 APK，Linux `amd64` 一份 tar.gz，macOS 的 Apple Silicon `arm64`、Intel `amd64` 两份 DMG，Windows `amd64`／`arm64` 各一份安装版 EXE 和便携 ZIP，以及 Android 签名清单和 SHA-256 校验文件。校验文件覆盖上述全部附件，不另行上传日志 JSON。Linux 包是 Flutter 的可移植 Release bundle，解压后运行 `huarunwin`，依赖 Ubuntu 等发行版提供 GTK 3 运行库。macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名和 Apple 公证；Windows 尚未配置 Authenticode 签名。各平台实际构建和安装验收状态见[验证记录](verification.md)。
-- Flutter 版本固定读取 `.fvmrc`。预发布名称为 `基础版本-pre.运行序号`，Android `versionName`、Windows 文本版本资源及 Dart 中的版本保留完整预发布标识，Mac 原生版本和 Windows 数字版本字段保持数字格式。内部构建号使用 Actions 的运行序号；Flutter 3.47.6 的 Android 分架构 APK 在该值上分别增加 1000／2000／4000，流水线验证实际版本码，升级 Flutter 时须同时复核此规则。
+- 产物为 Android `armeabi-v7a`、`arm64-v8a`、`x86_64` 三份 APK，Linux `amd64` 一份 tar.gz，macOS 的 Apple Silicon `arm64`、Intel `amd64` 两份 DMG，Windows `amd64`／`arm64` 各一份安装版 EXE 和便携 ZIP，以及 Android 签名清单、代理依赖源码归档和 SHA-256 校验文件。校验文件覆盖上述全部附件，不另行上传日志 JSON。Linux 包是 Flutter 的可移植 Release bundle，解压后运行 `huarunwin`，依赖 Ubuntu 等发行版提供 GTK 3 运行库。macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名和 Apple 公证；Windows 尚未配置 Authenticode 签名。各平台实际构建和安装验收状态见[验证记录](verification.md)。
+- Flutter 版本固定读取 `.fvmrc`。预发布名称为 `基础版本-pre.运行序号`，Android `versionName`、Windows 文本版本资源及 Dart 中的版本保留完整预发布标识，Mac 原生版本和 Windows 数字版本字段保持数字格式。内部构建号使用 Actions 的运行序号；Flutter 3.50.3 的 Android 分架构 APK 在该值上分别增加 1000／2000／4000，流水线验证实际版本码，升级 Flutter 时须同时复核此规则。
 
 检查与 Android 构建固定使用 `macos-15`，Linux 构建、Linux 包烟雾测试与发布任务使用 `ubuntu-24.04`，Mac 构建矩阵分别使用 `macos-15`（Apple Silicon）和 `macos-15-intel`（Intel）。GitHub 镜像提供 Xcode、Python 3、CocoaPods、Homebrew 和 Android SDK；Android 任务另固定 Temurin JDK 17。工作流先校验更新日志，再使用固定提交的 `subosito/flutter-action`，通过 `flutter-version-file: .fvmrc` 安装指定 Flutter SDK；构建脚本核对实际 SDK 版本与 `.fvmrc` 一致后，直接调用 Action 配置的 `flutter`／`dart`。本机继续使用 FVM。dev／PR 启用 SDK 与依赖缓存，正式 tag 从干净 SDK 安装开始。Android 编译 Debug 应用及 instrumentation APK，确保 Kotlin、Manifest 和原生测试源码进入编译；此步骤不启动设备或运行 instrumentation 测试。Linux 在 Ubuntu amd64 上编译并校验可运行的 Release bundle，打包成 tar.gz；后续 Ubuntu job 下载该 tar.gz，在 Xvfb 中启动解压后的 `huarunwin`，通过后发布任务才会继续。Mac 每个架构独立构建，打包前核对主程序与安装助手均仅包含目标架构，并验证应用签名；DMG 中提供应用和 Applications 快捷入口，不再生成 Universal 包或 ZIP。发布任务等待检查、Android、Linux、Linux 包烟雾测试、两个 Mac 和两个 Windows 构建全部成功后，合并同次运行的构建附件、生成 SHA-256 并上传 Release。
 
@@ -52,6 +52,20 @@ macOS 应用包为 `华润赢.app`，`CFBundleName`、`CFBundleDisplayName` 和 
 Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName`、开始菜单／可选桌面快捷方式与卸载列表均显示“华润赢”。覆盖安装时清理旧安装器生成的两处 `HuarunWin.lnk`，避免中英文入口重复。主程序文件名仍为 `huarunwin.exe`，安装器 `AppId` 仍为 `win.huarun.huarunwin`，安装目录沿用 `%LOCALAPPDATA%\Programs\HuarunWin`；`CompanyName: win.huarun`、`InternalName`／`ProductName: huarunwin` 继续用于既有数据目录及更新身份识别。安装器的 `OriginalFilename: huarunwin-setup.exe`、`FileDescription: HuarunWin Setup` 同样保留，供已发布客户端校验。Inno 模板以带 BOM 的 UTF-8 保存中文。上述显示名调整不改变 Release 附件名称或 Hub 地址格式。
 
 上述架构拆分从下一次构建生效，已发布的 Universal DMG／ZIP 保持原有内容；不将旧包改名冒充单架构包。正式版本已发布的安装包不会由同版本重跑替换，发布新的正式包须使用新版本。
+
+### Android 代理内核及对应源码
+
+`android-core` 在三个独立的 `macos-15` 作业中按架构构建 Concord、Go 模块和 FlClash JNI，采用[本地相同的脚本](../tool/build_proxy_android.py)和固定工具链。脚本检查上游归档 SHA-256、锁定版本、构建清单及 ELF 段对齐。Android 作业只下载本次运行的架构目录。签名后通过 `zipalign -c -P 16 4` 检查 APK 的 ZIP 对齐，再核对包中的 Flutter 引擎、应用和三个内核库是否齐全。检查包中所有原生库的实际 ELF 类型，使用 NDK 的 `llvm-readelf` 逐个核对所有 LOAD 段至少按 16 KiB 对齐，包括插件带入的库。另核对 VPN 服务权限及非导出设置，并将 GPL、第三方声明和隐私说明逐字节与本次源码对照。
+
+发布说明链接构建提交、对应的客户端源码 ZIP 以及同版本的 `*-proxy-source.tar.gz`。后者由 [package_proxy_sources.py](../tool/package_proxy_sources.py) 收集已校验的 Concord、Prism UI、Gson、Cargo 和 Go 源码归档，另含构建说明、许可索引、上游声明和内部 SHA-256 清单。FlClash 适配代码、JNI 和构建脚本位于客户端源码。归档不包含工作目录、构建缓存、签名材料或编译出来的内核库。新增的源码附件不用于客户端安装或更新。
+
+完整 Release 需要 13 个附件，包括 10 个平台安装包或便携包、Android 签名清单、代理依赖源码包和总摘要文件。预发布沿用固定 `pre` 入口。下载验收需按实际版本和构建提交核对所有附件、证书和摘要，确认对应源码可取得，并在隔离的 Android 设备上验证代理操作。历史已发布版本保留原许可和附件。
+
+[发布脚本](../tool/ci/release.py) 在上传前匿名下载发布说明所指的客户端源码 ZIP，逐文件比对本次提交的 Git 归档。缺少、重复、多出或内容不一致的文件均阻止发布。上传时核对返回的名称、大小、完成状态及 GitHub 提供的摘要。缺少摘要或摘要不符均视为失败。
+
+更新一个已经公开的 `pre` 时，先保留原有标签、说明和附件。利用新旧文件名中的不同构建号，匿名下载全部新附件并与本地文件对照，再确认 `dev` 仍指向本次构建的提交。此阶段失败时，仅尝试移除本次新上传的附件。核对完成后才移动标签、更新说明并清理旧附件。清理中断后重试时，仍会先复核该构建的全部下载和 `dev` 指向。未公开的草稿要等发布后才能匿名下载。
+
+发布后读取公开标签的实际提交，检查说明中的代码、许可、构建记录及每个附件的固定链接，匿名下载全部附件，复核 GitHub 摘要、同次构建的校验清单和三份 APK 签名记录。签名记录须符合应用 ID、更新渠道、版本、ABI、版本码、APK 摘要及同一证书。重新调度已发布的正式标签时，保留既有安装包，用原构建记录验证提交和版本码。发布后的下载检查失败会使工作流报错，已完成的发布不会自动回退。
 
 ## 版本与更新日志
 
@@ -123,13 +137,13 @@ Release 仅上传安装包、签名清单及其校验文件，不另行上传日
 
 macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名或 Apple 公证。管理员助手因此采用首次系统授权安装 root 所有的 legacy launchd／XPC 服务，不能宣称已具备要求公证的 `SMAppService.daemon` 注册条件；当前签名下的持续复用、客户端更新迁移与助手代码升级限制见[安装流程](installation.md#mac-管理员助手)。[README 的常见问题排查](../README.md#常见问题排查)与包含 macOS DMG 的 Release 正文提供首次打开被拦截时的处理提示：核对来源与摘要后，仅对实际安装的应用执行 `xattr -rd com.apple.quarantine`，或按「系统设置 → 隐私与安全性」中的提示处理。命令路径须匹配该版本的真实应用名，已发布的 v0.2.0 使用 `HuarunWin.app`，中文名新构建使用 `华润赢.app`；权限不足时才使用 `sudo`。移除隔离标记不能修复真实损坏、无效签名或架构不兼容，公开源码、签名校验和文件摘要均不能替代 Apple 公证。
 
-本项目采用根目录 [LICENSE](../LICENSE) 中的“华润赢源码查看与审计许可 1.0”，定位为源码公开（Source Available），不以开源项目名义发布。该许可允许查看、学习、安全审计、原样本地编译验证和个人使用；未经著作权人事先书面授权，不得修改、制作衍生版本或再分发源码、官方安装包及自行编译的产物。必要的本机构建配置、审计结论发表与合理代码引用、法律及托管平台保留权限的具体边界见许可正文。反馈问题和审计发现不要求取得修改授权，修改代码或提交补丁前须先取得书面授权。
+自 2026-12-27 本次许可变更起，华润赢有权授权的项目内容按 [GNU GPL 第 3 版](../LICENSE)（`GPL-3.0-only`）开源。保留原著作权归属，已发布的历史版本仍按其随附声明处理。第三方代码、素材及依赖各自保留其许可和声明。项目不授予以名称或标识暗示官方认可的商标权。源码可用性本身不构成安全认证或构建一致性证明。
 
-项目许可仅适用于著作权人有权许可的原创内容，不缩减第三方许可证已授予的权利，也不能规避第三方许可证对组合与分发的要求。名称、Logo 和其他品牌标识不因此获得独立使用授权，原样运行与合理来源说明按许可正文处理。公开源码提供审查条件，不构成安全认证，也不保证发布安装包与公开源码一致。
+根目录 `LICENSE` 采用 GNU 发布的未改动英文正文，作为 Flutter 资源随所有平台构建分发。「设置 → 关于华润赢 → 软件许可」置顶列出华润赢客户端的版权、版本选择、无担保声明和许可正文。对 FlClash 的修改和来源见 [FlClash 声明](../assets/licenses/flclash.txt)。
 
-根目录 `LICENSE` 作为 Flutter 资源随所有平台构建分发，在“设置 → 关于华润赢 → 软件许可”中以“华润赢客户端”置顶展示全文。第三方依赖许可继续独立列出，不另存项目许可副本，避免仓库与应用内文本不一致。
+根目录 `.gitattributes` 规定 `LICENSE`、`assets/licenses/*.txt` 和 `docs/privacy.md` 使用 LF，避免 Windows 检出时改写 Flutter 资源的换行符。Windows 安装目录另附的 `LICENSE.txt` 使用带 BOM 的 UTF-8 编码，随应用的 Flutter 许可正文不添加 BOM。
 
-视觉独立实现，参考 FlClash 的主题、留白、曲率和跨端布局方向，未复制其 GPL 组件。后续引入第三方源码时需先核对其许可与本项目授权方式是否兼容。
+发布时按 GPL 第 4 至 6 条保留声明、标明修改和日期，并在下载位置提供完整对应源码。Release 说明按构建提交而非浮动分支链接源树和源码包。发布前核对收件人能够免费取得相同版本的源文件、构建与安装脚本及应随附的依赖源码。归档未含子模块、补丁、外部库或构建所需文件时，补齐对应材料后再分发。使用其他托管位置时同样须提供清晰的获取路径。私有凭据不放入源码包。
 
 Android 改包名直接依赖 [ARSCLib 1.4.0](https://github.com/REAndroid/ARSCLib)，采用 Apache-2.0，完整许可与版权声明随 `assets/licenses/arsclib.txt` 分发，并注册到应用许可页。APKEditor 与 Apktool 作为实现思路参考，不嵌入其命令行工具；AppManager 仅作为重签／密钥设计参考，不复制其 GPL-3.0-or-later 源码。
 

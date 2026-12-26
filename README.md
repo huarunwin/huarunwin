@@ -6,9 +6,9 @@
 
 跨平台的翻墙应用商店，让发现、下载和安装更简单。
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.47.6-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
 [![Platforms](https://img.shields.io/badge/安装包-Android%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-0071E3?style=flat-square)](#下载)
-[![License](https://img.shields.io/badge/许可-Source%20Available-606770?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/许可-GPL--3.0--only-2E7D32?style=flat-square)](LICENSE)
 
 [网站](https://huarun.win/) · [下载](#下载) · [项目文档](docs/README.md) · [问题反馈](https://github.com/huarunwin/huarunwin/issues)
 
@@ -23,7 +23,7 @@
 
 华润赢是一个跨平台的翻墙应用商店，汇集代理客户端、服务端、订阅工具、规则与配置，帮助你发现、下载、安装和管理翻墙工具，同时提供 VPS 与机场的公开资料。
 
-应用资料来自 [huarun.win](https://huarun.win/)，支持手机、平板与桌面布局。项目源码按 [Source Available 许可](LICENSE)提供查阅与审计。
+应用资料来自 [huarun.win](https://huarun.win/)，支持手机、平板与桌面布局。客户端采用 [GNU GPL 第 3 版](LICENSE) 开源。
 
 ## 功能
 
@@ -34,6 +34,7 @@
 - **macOS 安装助手**：处理 DMG／ZIP 中的应用，检查应用身份、签名与架构，确认后安装或替换。
 - **Linux 应用管理**支持按发行版和架构选择 DEB／RPM／Arch 包或 AppImage，安装后核对本机状态，提供可确认的打开、更新和卸载操作。
 - **VPS 与机场**：浏览公开资料，按条件搜索与筛选，在应用内查看详情。
+- **Android 代理**支持导入订阅和本地配置、选点、测速，以及通过系统 VPN 或本机代理连接。使用范围见[代理仪表盘](docs/proxy-dashboard.md)。
 - **适应不同屏幕**：手机、平板与桌面布局，浅色／深色主题和本地缓存；无内置广告、分析统计或崩溃上报。
 
 ## 下载
@@ -65,16 +66,20 @@ macOS 安装包目前使用 ad-hoc 签名，尚未接入 Apple Developer ID 签�
 
 上述命令仅移除该应用的下载隔离标记，不等于签名或公证，也不能修复安装包损坏、无效签名或架构不兼容。仍无法打开时，请重新下载与设备架构对应的安装包。
 
+## 快速开始
+
+按 [运行与构建](docs/development.md) 安装项目固定的 Flutter 和目标平台工具链，执行 `fvm flutter pub get`。构建 Android 时先运行 `python3 tool/build_proxy_android.py` 编译内核，再用 `fvm flutter run` 启动。
+
 ## 反馈与文档
 
 功能建议、问题和审计结论请提交到 [GitHub Issues](https://github.com/huarunwin/huarunwin/issues)，安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告。提交前请移除日志与截图中的个人信息。
 
-功能、架构、安装、发布及验证资料见[文档索引](docs/README.md)，客户端数据处理方式见[隐私说明](docs/privacy.md)。修改代码或提交补丁前须取得著作权人的书面授权，并阅读 [AGENTS.md](AGENTS.md)。
+功能、架构、安装、发布及验证资料见[文档索引](docs/README.md)，客户端数据处理方式见[隐私说明](docs/privacy.md)。贡献代码前请阅读 [AGENTS.md](AGENTS.md)。
 
 ## 许可与致谢
 
-本项目采用[华润赢源码查看与审计许可 1.0](LICENSE)，属于源码公开（Source Available）项目。允许查看、安全审计、原样本地编译验证与个人使用；未经书面授权不得修改、制作衍生版本或再分发源码及安装包，具体范围与例外以许可正文为准。名称与 Logo 的品牌权利保留。公开源码不构成安全认证，也不证明安装包与源码一致。
+Copyright © 2026 华润赢项目著作权人。除另有说明外，本项目自本次许可变更起按 [GNU General Public License 第 3 版](LICENSE)（`GPL-3.0-only`）授权。你可以依照该许可使用、研究、修改和再分发本软件。分发时请保留许可和版权声明，注明修改，分发二进制时按许可提供完整对应源码。本软件不附带任何担保。
 
 第三方依赖遵循各自许可证，其权利不受项目许可缩减。项目许可与第三方许可可在“设置 → 关于华润赢 → 软件许可”查看，随附的原生依赖声明位于 [assets/licenses](assets/licenses/)。
 
-感谢 [Flutter](https://flutter.dev/)、[FlClash](https://github.com/chen08209/FlClash)、[Komi Store](https://github.com/komi-store/komi-store) 和 [AppManager](https://github.com/MuntashirAkon/AppManager) 提供的工具与设计参考。界面与流程独立实现；Android APK 修改使用 [ARSCLib](https://github.com/REAndroid/ARSCLib)（Apache-2.0），并参考 [APKEditor](https://github.com/REAndroid/APKEditor) 与 [Apktool](https://github.com/iBotPeaches/Apktool)。
+感谢 [Flutter](https://flutter.dev/)、[FlClash](https://github.com/chen08209/FlClash)、[Komi Store](https://github.com/komi-store/komi-store) 和 [AppManager](https://github.com/MuntashirAkon/AppManager) 提供的工具与设计参考。代理仪表盘包含对 [FlClash 代码的适配](assets/licenses/flclash.txt)。Android APK 修改使用 [ARSCLib](https://github.com/REAndroid/ARSCLib)（Apache-2.0），并参考 [APKEditor](https://github.com/REAndroid/APKEditor) 与 [Apktool](https://github.com/iBotPeaches/Apktool)。

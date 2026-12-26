@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import '../data/catalog_filters.dart';
@@ -24,22 +24,40 @@ import 'compact_navigation.dart';
 import 'navigation_icon.dart';
 import 'page_components.dart';
 
+/// Navigation observes only the connection, not per-second dashboard metrics.
+typedef ProxyDashboard = ({
+  Widget page,
+  ValueListenable<bool>? connected,
+  ValueNotifier<bool>? open,
+});
+
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
     required this.controller,
     required this.downloads,
     this.libraryRequests,
+    this.proxyDashboard,
   });
   final AppController controller;
   final DownloadManager downloads;
   final Listenable? libraryRequests;
+  final ProxyDashboard? proxyDashboard;
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
+enum _Section { discover, library, vps, airport, proxy, settings, other }
+
 class _HomePageState extends State<HomePage> {
-  int section = 0;
+  _Section section = _Section.discover;
+  _Section _beforeLibrary = _Section.discover;
+  bool _proxyVisited = false;
+  bool get _hasProxy =>
+      widget.proxyDashboard != null &&
+      defaultTargetPlatform != TargetPlatform.iOS;
+  bool get _proxyConnected =>
+      _hasProxy && widget.proxyDashboard?.connected?.value == true;
   String sitePath = '/vps';
   String query = '', source = '全部';
   String core = '全部', price = '全部';
@@ -75,8 +93,10 @@ class _HomePageState extends State<HomePage> {
     '/articles': '文章',
   };
   bool get _isMobileContent =>
-      section == 0 ||
-      section == 5 &&
+      section == _Section.discover ||
+      section == _Section.vps ||
+      section == _Section.airport ||
+      section == _Section.other &&
           (_mobilePaths.contains(sitePath) ||
               _historySections.containsKey(sitePath));
   bool get _usesMobileTabs {
@@ -98,11 +118,30 @@ class _HomePageState extends State<HomePage> {
     _sidebarExpanded =
         widget.controller.preferences.getBool('sidebarExpanded') ?? true;
     widget.libraryRequests?.addListener(_showDownloads);
+    _listenForProxyRequest();
     if (device != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_loadMetadata());
       });
     }
+  }
+
+  void _listenForProxyRequest() {
+    final open = widget.proxyDashboard?.open;
+    open?.addListener(_showProxy);
+    if (open?.value == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showProxy();
+      });
+    }
+  }
+
+  void _showProxy() {
+    final open = widget.proxyDashboard?.open;
+    if (!_hasProxy || open == null || !open.value) return;
+    open.value = false;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _selectTab(_Section.proxy);
   }
 
   void _contentChanged() {
@@ -126,6 +165,18 @@ class _HomePageState extends State<HomePage> {
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.proxyDashboard?.open != widget.proxyDashboard?.open) {
+      oldWidget.proxyDashboard?.open?.removeListener(_showProxy);
+      _listenForProxyRequest();
+    }
+    if (!_hasProxy && _proxyVisited) {
+      _proxyVisited = false;
+      if (section == _Section.proxy) {
+        section = _Section.discover;
+        _mobileTab = 0;
+      }
+      if (_beforeLibrary == _Section.proxy) _beforeLibrary = _Section.discover;
+    }
     if (oldWidget.libraryRequests != widget.libraryRequests) {
       oldWidget.libraryRequests?.removeListener(_showDownloads);
       widget.libraryRequests?.addListener(_showDownloads);
@@ -141,6 +192,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     widget.controller.removeListener(_contentChanged);
     widget.libraryRequests?.removeListener(_showDownloads);
+    widget.proxyDashboard?.open?.removeListener(_showProxy);
     widget.controller.stopDateLoading();
     search.dispose();
     super.dispose();
@@ -148,102 +200,100 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.controller, widget.downloads]),
+    listenable: Listenable.merge([
+      widget.controller,
+      widget.downloads,
+      if (_hasProxy) widget.proxyDashboard!.connected,
+    ]),
     builder: (context, _) {
       final desktop = MediaQuery.sizeOf(context).width >= 900;
       final mobileTabs = _usesMobileTabs;
+      final standaloneLibrary =
+          !desktop && _hasProxy && section == _Section.library;
       final floatingDock =
-          !desktop && MediaQuery.viewInsetsOf(context).bottom == 0;
-      return Scaffold(
-        extendBody: floatingDock,
-        body: PageBottomInset(
-          inset: floatingDock ? CompactNavigation.insetOf(context) : 0,
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: hasMacWindowControls && desktop,
-            removeBottom: floatingDock,
-            child: PageSafeArea(
-              bottom: !floatingDock,
-              child: Row(
-                children: [
-                  if (desktop) _sidebar(context),
-                  Expanded(
-                    child: Builder(
-                      builder: (context) => _contentPages(
-                        context,
-                        desktop,
-                        mobileTabs: mobileTabs,
+          !desktop &&
+          !standaloneLibrary &&
+          MediaQuery.viewInsetsOf(context).bottom == 0;
+      return PopScope(
+        canPop: !standaloneLibrary,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && standaloneLibrary) _leaveLibrary();
+        },
+        child: Scaffold(
+          extendBody: floatingDock,
+          body: PageBottomInset(
+            inset: floatingDock ? CompactNavigation.insetOf(context) : 0,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: hasMacWindowControls && desktop,
+              removeBottom: floatingDock,
+              child: PageSafeArea(
+                bottom: !floatingDock,
+                child: Row(
+                  children: [
+                    if (desktop) _sidebar(context),
+                    Expanded(
+                      child: Builder(
+                        builder: (context) => _contentPages(
+                          context,
+                          desktop,
+                          mobileTabs: mobileTabs,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
+          bottomNavigationBar: floatingDock ? _navigation(mobileTabs) : null,
         ),
-        bottomNavigationBar:
-            desktop || MediaQuery.viewInsetsOf(context).bottom > 0
-            ? null
-            : mobileTabs
-            ? CompactNavigation(
-                selectedIndex: switch (section) {
-                  2 => 1,
-                  3 => 4,
-                  _ => switch (_mobileTab) {
-                    1 => 2,
-                    2 => 3,
-                    _ => 0,
-                  },
-                },
-                onSelected: _selectMobileTab,
-                destinations: [
-                  const NavigationDestination(
-                    icon: NavigationIcon.discovery(),
-                    label: '发现',
-                  ),
-                  _libraryDestination(),
-                  const NavigationDestination(
-                    icon: NavigationIcon.cloud(),
-                    label: 'VPS',
-                  ),
-                  const NavigationDestination(
-                    icon: NavigationIcon.airplane(),
-                    label: '机场',
-                  ),
-                  const NavigationDestination(
-                    icon: NavigationIcon.settings(),
-                    label: '设置',
-                  ),
-                ],
-              )
-            : CompactNavigation(
-                selectedIndex: switch (section) {
-                  2 => 1,
-                  3 => 2,
-                  _ => 0,
-                },
-                onSelected: (index) {
-                  if (index == 1) {
-                    _selectLibrary();
-                  } else {
-                    _changeFilters(() => section = index == 0 ? 0 : 3);
-                  }
-                },
-                destinations: [
-                  const NavigationDestination(
-                    icon: NavigationIcon.discovery(),
-                    label: '发现',
-                  ),
-                  _libraryDestination(),
-                  const NavigationDestination(
-                    icon: NavigationIcon.settings(),
-                    label: '设置',
-                  ),
-                ],
-              ),
       );
     },
   );
+
+  Widget _navigation(bool mobileTabs) {
+    final destinations = <_Section, NavigationDestination>{
+      _Section.discover: const NavigationDestination(
+        icon: NavigationIcon.discovery(),
+        label: '发现',
+      ),
+      if (!_hasProxy) _Section.library: _libraryDestination(),
+      if (mobileTabs) ...{
+        _Section.vps: const NavigationDestination(
+          icon: NavigationIcon.cloud(),
+          label: 'VPS',
+        ),
+        _Section.airport: const NavigationDestination(
+          icon: NavigationIcon.airplane(),
+          label: '机场',
+        ),
+      },
+      if (_hasProxy)
+        _Section.proxy: NavigationDestination(
+          icon: Badge(
+            isLabelVisible: _proxyConnected,
+            backgroundColor: Colors.green,
+            smallSize: 8,
+            child: const Icon(Icons.shield_rounded),
+          ),
+          label: '代理',
+          tooltip: _proxyConnected ? '已连接' : null,
+        ),
+      _Section.settings: const NavigationDestination(
+        icon: NavigationIcon.settings(),
+        label: '设置',
+      ),
+    };
+    final tabs = destinations.keys.toList();
+    return CompactNavigation(
+      selectedIndex: destinations.containsKey(section)
+          ? tabs.indexOf(section)
+          : 0,
+      destinations: destinations.values.toList(),
+      onSelected: (index) => _selectTab(tabs[index]),
+    );
+  }
 
   // Keep the same page tree across navigation layouts so resizing does not
   // discard a directory's search, filters, loaded pages or scroll position.
@@ -253,12 +303,14 @@ class _HomePageState extends State<HomePage> {
     required bool mobileTabs,
   }) {
     final libraryIndex = _mobilePaths.length;
-    final secondaryIndex = libraryIndex + 1;
-    final activeIndex = section == 2
-        ? libraryIndex
-        : _isMobileContent
-        ? _mobileTab
-        : secondaryIndex;
+    final proxyIndex = libraryIndex + 1;
+    final secondaryIndex = proxyIndex + 1;
+    final activeIndex = switch (section) {
+      _Section.proxy => proxyIndex,
+      _Section.library => libraryIndex,
+      _ when _isMobileContent => _mobileTab,
+      _ => secondaryIndex,
+    };
     return IndexedStack(
       index: activeIndex,
       sizing: StackFit.expand,
@@ -269,36 +321,43 @@ class _HomePageState extends State<HomePage> {
             child: ExcludeFocus(
               excluding: index != activeIndex,
               child: PrimaryScrollController.none(
-                child: index == libraryIndex
-                    ? _libraryVisited
-                          ? AppLibraryPage(
-                              controller: widget.controller,
-                              manager: widget.downloads,
-                              active: index == activeIndex,
-                              initialSection: _librarySection,
-                              selectionRevision: _librarySelectionRevision,
-                            )
-                          : const SizedBox.shrink()
-                    : index == secondaryIndex
-                    ? _secondaryPage()
-                    : !_visitedMobileTabs.contains(index)
-                    ? const SizedBox.shrink()
-                    : index == 0
-                    ? _catalog(context, desktop)
-                    : SitePage(
-                        key: ValueKey(
-                          index == 4 ? _historyPath : _mobilePaths[index],
-                        ),
-                        url:
-                            '${SiteRoutes.origin}${index == 4 ? _historyPath : _mobilePaths[index]}',
-                        embedded: true,
-                        active: index == activeIndex,
-                        controller: widget.controller,
-                        downloads: widget.downloads,
-                        sectionNavigation: mobileTabs && index == 4
-                            ? _historyNavigation()
-                            : null,
-                      ),
+                child: switch (index) {
+                  _ when index == libraryIndex =>
+                    _libraryVisited
+                        ? AppLibraryPage(
+                            controller: widget.controller,
+                            manager: widget.downloads,
+                            active: index == activeIndex,
+                            onBack: !desktop && _hasProxy
+                                ? _leaveLibrary
+                                : null,
+                            initialSection: _librarySection,
+                            selectionRevision: _librarySelectionRevision,
+                          )
+                        : const SizedBox.shrink(),
+                  _ when index == proxyIndex =>
+                    _proxyVisited
+                        ? widget.proxyDashboard!.page
+                        : const SizedBox.shrink(),
+                  _ when index == secondaryIndex => _secondaryPage(),
+                  _ when !_visitedMobileTabs.contains(index) =>
+                    const SizedBox.shrink(),
+                  0 => _catalog(context, desktop),
+                  _ => SitePage(
+                    key: ValueKey(
+                      index == 4 ? _historyPath : _mobilePaths[index],
+                    ),
+                    url:
+                        '${SiteRoutes.origin}${index == 4 ? _historyPath : _mobilePaths[index]}',
+                    embedded: true,
+                    active: index == activeIndex,
+                    controller: widget.controller,
+                    downloads: widget.downloads,
+                    sectionNavigation: mobileTabs && index == 4
+                        ? _historyNavigation()
+                        : null,
+                  ),
+                },
               ),
             ),
           ),
@@ -307,11 +366,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _secondaryPage() => switch (section) {
-    3 => SettingsPage(
+    _Section.settings => SettingsPage(
       controller: widget.controller,
       downloads: widget.downloads,
     ),
-    5 when !_isMobileContent => SitePage(
+    _Section.other when !_isMobileContent => SitePage(
       key: ValueKey(sitePath),
       url: '${SiteRoutes.origin}$sitePath',
       embedded: true,
@@ -322,30 +381,31 @@ class _HomePageState extends State<HomePage> {
     _ => const SizedBox.shrink(),
   };
 
-  void _selectMobileTab(int index) {
-    if (index == 1) {
-      _selectLibrary();
-      return;
+  void _selectTab(_Section tab) {
+    if (tab == section) return;
+    switch (tab) {
+      case _Section.library:
+        _selectLibrary();
+      case _Section.vps:
+        _selectSitePath('/vps');
+      case _Section.airport:
+        _selectSitePath('/jichang');
+      case _Section.discover:
+      case _Section.proxy:
+      case _Section.settings:
+        FocusScope.of(context).unfocus();
+        _changeFilters(() {
+          if (tab == _Section.proxy) _proxyVisited = true;
+          section = tab;
+        });
+      case _Section.other:
+        throw ArgumentError.value(tab);
     }
-    final contentIndex = index > 1 ? index - 1 : 0;
-    if (index == 4
-        ? section == 3
-        : contentIndex == _mobileTab && _isMobileContent) {
-      return;
-    }
+  }
+
+  void _leaveLibrary() {
     FocusScope.of(context).unfocus();
-    _changeFilters(() {
-      if (index == 4) {
-        section = 3;
-        return;
-      }
-      _mobileTab = contentIndex;
-      _visitedMobileTabs.add(contentIndex);
-      section = contentIndex == 0 ? 0 : 5;
-      if (contentIndex != 0) {
-        sitePath = _mobilePaths[contentIndex];
-      }
-    });
+    _changeFilters(() => section = _beforeLibrary);
   }
 
   Widget _historyNavigation() => Semantics(
@@ -390,19 +450,20 @@ class _HomePageState extends State<HomePage> {
   int get _activeDownloads =>
       widget.downloads.tasks.where((task) => task.busy).length;
 
-  NavigationDestination _libraryDestination() => NavigationDestination(
-    icon: Badge.count(
-      count: _activeDownloads,
-      isLabelVisible: _activeDownloads > 0,
-      child: const NavigationIcon.library(),
-    ),
-    label: '应用库',
+  Widget _libraryIcon() => Badge.count(
+    count: _activeDownloads,
+    isLabelVisible: _activeDownloads > 0,
+    child: const NavigationIcon.library(),
   );
+
+  NavigationDestination _libraryDestination() =>
+      NavigationDestination(icon: _libraryIcon(), label: '应用库');
 
   void _selectLibrary({LibrarySection? filter}) {
     FocusScope.of(context).unfocus();
     _changeFilters(() {
-      section = 2;
+      if (section != _Section.library) _beforeLibrary = section;
+      section = _Section.library;
       _libraryVisited = true;
       if (filter != null) {
         _librarySection = filter;
@@ -432,13 +493,13 @@ class _HomePageState extends State<HomePage> {
         id: 'applications',
         title: '发现',
         icon: Icons.grid_view_rounded,
-        active: section == 0,
+        active: section == _Section.discover,
         onSelectFirst: () => _selectApplicationType(null),
         children: [
           _nav(
             '全部',
             Icons.apps_rounded,
-            section == 0 && applicationType == null,
+            section == _Section.discover && applicationType == null,
             () => _selectApplicationType(null),
             key: const ValueKey('nav-applications'),
             nested: true,
@@ -454,7 +515,7 @@ class _HomePageState extends State<HomePage> {
                 ApplicationType.ruleConfig => Icons.rule_rounded,
                 ApplicationType.other => Icons.extension_outlined,
               },
-              section == 0 && applicationType == type,
+              section == _Section.discover && applicationType == type,
               () => _selectApplicationType(type),
               key: ValueKey('nav-type-${type.value}'),
               nested: true,
@@ -465,20 +526,29 @@ class _HomePageState extends State<HomePage> {
       _nav(
         '应用库',
         Icons.inventory_2_outlined,
-        section == 2,
+        section == _Section.library,
         _selectLibrary,
         key: const ValueKey('nav-library'),
         count: _activeDownloads,
       ),
       _siteNav('/vps'),
       _siteNav('/jichang'),
+      if (_hasProxy)
+        _nav(
+          '代理',
+          Icons.shield_rounded,
+          section == _Section.proxy,
+          () => _selectTab(_Section.proxy),
+          key: const ValueKey('nav-proxy'),
+          status: _proxyConnected ? '已连接' : null,
+        ),
     ],
     footer: [
       _nav(
         '偏好设置',
         Icons.tune_rounded,
-        section == 3,
-        () => _changeFilters(() => section = 3),
+        section == _Section.settings,
+        () => _selectTab(_Section.settings),
       ),
       _nav(
         '访问 huarun.win',
@@ -492,7 +562,7 @@ class _HomePageState extends State<HomePage> {
   Widget _siteNav(String path, {bool nested = false}) => _nav(
     SiteRoutes.sections[path]!,
     siteIcon(path),
-    section == 5 && sitePath == path,
+    section == _siteSection(path) && sitePath == path,
     () => _selectSitePath(path),
     key: ValueKey('nav-site-$path'),
     nested: nested,
@@ -548,7 +618,9 @@ class _HomePageState extends State<HomePage> {
     bool nested = false,
     bool? expanded,
     int count = 0,
+    String? status,
   }) => Semantics(
+    value: status,
     key: key,
     container: true,
     selected: selected,
@@ -561,6 +633,7 @@ class _HomePageState extends State<HomePage> {
       onTap: tap,
       nested: nested,
       count: count,
+      showStatus: status != null,
     ),
   );
 
@@ -648,6 +721,12 @@ class _HomePageState extends State<HomePage> {
                 title: title,
                 titleStyle: Theme.of(context).textTheme.headlineMedium,
                 actions: [
+                  if (!desktop && _hasProxy)
+                    IconButton(
+                      tooltip: '应用库',
+                      onPressed: _selectLibrary,
+                      icon: _libraryIcon(),
+                    ),
                   RefreshIconButton(
                     tooltip: '刷新目录',
                     loading: controller.loading || scopeLoading,
@@ -872,14 +951,14 @@ class _HomePageState extends State<HomePage> {
     widget.controller.stopDateLoading();
     setState(() {
       change();
-      if (section == 0) _mobileTab = 0;
+      if (section == _Section.discover) _mobileTab = 0;
     });
-    if (section == 0) unawaited(_loadMetadata());
+    if (section == _Section.discover) unawaited(_loadMetadata());
   }
 
   void _selectApplicationType(ApplicationType? type) {
     _changeFilters(() {
-      section = 0;
+      section = _Section.discover;
       _mobileTab = 0;
       if (applicationType != type) {
         applicationType = type;
@@ -893,10 +972,17 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  _Section _siteSection(String path) => switch (path) {
+    '/vps' => _Section.vps,
+    '/jichang' => _Section.airport,
+    _ => _Section.other,
+  };
+
   void _selectSitePath(String path) {
+    FocusScope.of(context).unfocus();
     _changeFilters(() {
       sitePath = path;
-      section = 5;
+      section = _siteSection(path);
       final index = _mobilePaths.indexOf(path);
       if (index > 0 || _historySections.containsKey(path)) {
         _mobileTab = index > 0 ? index : 4;
@@ -910,7 +996,7 @@ class _HomePageState extends State<HomePage> {
     bool refreshScopes = false,
     bool retryDates = false,
   }) async {
-    if (section != 0) return;
+    if (section != _Section.discover) return;
     final run = _filterRun;
     await Future.wait([
       if (_usesClientFilters && core != '全部')
@@ -918,7 +1004,7 @@ class _HomePageState extends State<HomePage> {
       if (device != null)
         widget.controller.loadDevice(device!, refresh: refreshScopes),
     ]);
-    if (!mounted || run != _filterRun || section != 0) {
+    if (!mounted || run != _filterRun || section != _Section.discover) {
       return;
     }
     if (sort == CatalogSort.updated) {

@@ -116,6 +116,8 @@ Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Extension -in @('.ex
     }
   }
 AssertIdentity (Join-Path $stage 'huarunwin.exe')
+python tool/ci/build.py verify-documents (Join-Path $stage 'data/flutter_assets')
+if ($LASTEXITCODE -ne 0) { throw 'Missing or stale offline documents' }
 $license = Get-Content -LiteralPath 'LICENSE' -Raw -Encoding UTF8
 [IO.File]::WriteAllText((Join-Path $stage 'LICENSE.txt'), $license, [Text.UTF8Encoding]::new($true))
 

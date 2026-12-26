@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/app_changelog.dart';
@@ -9,6 +8,7 @@ import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/app_update_dialog.dart';
 import 'package:huarunwin/ui/app_update_installation.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 class UpdateDevice extends NativeInstaller {
   @override

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'material_tooltip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/catalog_filters.dart';
 import 'package:huarunwin/data/html_parser.dart';
@@ -15,6 +15,7 @@ import 'package:huarunwin/ui/app_download_button.dart';
 import 'package:huarunwin/ui/catalog_controls.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
 import 'package:huarunwin/ui/components.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const examples = [
@@ -835,8 +836,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sort-stars')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('新增 Star 周期：30 日'), findsOneWidget);
-      expect(find.byTooltip('新增 Star 排序依据：新增占比'), findsOneWidget);
+      expect(materialTooltip('新增 Star 周期：30 日'), findsOneWidget);
+      expect(materialTooltip('新增 Star 排序依据：新增占比'), findsOneWidget);
       tester.view.physicalSize = const Size(620, 980);
       await tester.pumpAndSettle();
       expect(period.hitTestable(), findsOneWidget);
@@ -974,7 +975,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('filter-代码状态-源码不完整')));
       await tester.pumpAndSettle();
       expect(find.text('没有找到匹配的应用'), findsOneWidget);
-      expect(find.byTooltip('代码状态筛选：源码不完整'), findsOneWidget);
+      expect(materialTooltip('代码状态筛选：源码不完整'), findsOneWidget);
       expectSingleRow();
 
       tester.view.physicalSize = const Size(1240, 900);
@@ -1054,7 +1055,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '发现');
       expect(controller.catalogPlatform, 'macOS');
-      expect(find.byTooltip('平台与设备：Mac'), findsOneWidget);
+      expect(materialTooltip('平台与设备：Mac'), findsOneWidget);
       expect(
         find.descendant(of: platform, matching: find.text('Mac')),
         findsOneWidget,
@@ -1077,7 +1078,7 @@ void main() {
         find.byKey(const ValueKey('platform-option-Asuswrt-Merlin')),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('平台与设备：Asuswrt-Merlin'), findsOneWidget);
+      expect(materialTooltip('平台与设备：Asuswrt-Merlin'), findsOneWidget);
       expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '发现');
       await tester.tap(find.byKey(const ValueKey('catalog-platform-menu')));
       await tester.pumpAndSettle();
@@ -1098,7 +1099,7 @@ void main() {
       );
       await tester.tap(find.text('重置筛选'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('平台与设备：全部').hitTestable(), findsOneWidget);
+      expect(materialTooltip('平台与设备：全部').hitTestable(), findsOneWidget);
       expect(find.text('Multi Example'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1150,12 +1151,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(4, 40));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('价格：全部'), findsOneWidget);
+      expect(materialTooltip('价格：全部'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('catalog-filter-价格')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('filter-价格-免费')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('价格：免费'), findsOneWidget);
+      expect(materialTooltip('价格：免费'), findsOneWidget);
       expect(find.text('Multi Example'), findsOneWidget);
       expect(find.text('Paid Example'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('catalog-sort-menu')));

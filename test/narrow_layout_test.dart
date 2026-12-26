@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
@@ -11,6 +10,7 @@ import 'package:huarunwin/ui/adaptive_dialog.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
 import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void viewport(WidgetTester tester, Size size, {double scale = 1}) {

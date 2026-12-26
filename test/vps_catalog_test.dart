@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'material_tooltip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html;
 import 'package:huarunwin/data/site_models.dart';
@@ -8,6 +8,7 @@ import 'package:huarunwin/data/site_parser.dart';
 import 'package:huarunwin/ui/adaptive_dialog.dart';
 import 'package:huarunwin/ui/theme.dart';
 import 'package:huarunwin/ui/vps_catalog.dart';
+import 'package:material_ui/material_ui.dart';
 
 const monthly = SiteItem(
   title: 'VMISS · 韩国 · 首尔',
@@ -187,7 +188,7 @@ void main() {
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(find.text('匹配 1 / 已载入 3'), findsOneWidget);
-      expect(find.byTooltip('人民币参考价格：不限；下限不含、上限包含，保留原付款周期'), findsOneWidget);
+      expect(materialTooltip('人民币参考价格：不限；下限不含、上限包含，保留原付款周期'), findsOneWidget);
       await openAndSelect();
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.first, '80');

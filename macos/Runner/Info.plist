@@ -24,7 +24,7 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<!-- Flutter 3.47.6: use Skia until macOS Impeller resize/Intel fixes land. -->
+	<!-- Keep Skia until Impeller startup and window resizing are verified on Intel and Apple Silicon. -->
 	<key>FLTEnableImpeller</key>
 	<false/>
 	<key>NSHumanReadableCopyright</key>

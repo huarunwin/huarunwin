@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import io
 import json
 import os
@@ -9,9 +10,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import URLError
+import zipfile
 
-from release import (HUB_UPDATES_URL, check_tag, current_commit, main, metadata, publish,
-                     release_notes, validate_channel, validate_hub_changelog)
+from release import (ABIS, ABI_VERSION_OFFSETS, APPLICATION_ID, HUB_UPDATES_URL, check_tag,
+                     current_commit, main, metadata, public_asset, publish, release_notes, validate_channel,
+                     validate_hub_changelog, verify_client_source, verify_public)
 
 
 SHA = "a" * 40
@@ -42,14 +45,15 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual((info["tag"], info["prerelease"], info["version"]), ("pre", True, "0.1.0-pre.42"))
         self.assertEqual(info["build_name"], "0.1.0")
         self.assertEqual(info["update_channel"], "debug")
-        self.assertEqual(len(info["assets"]), 12)
+        self.assertEqual(len(info["assets"]), 13)
         self.assertEqual([Path(name).suffix for name in info["assets"]],
                          [".dmg", ".dmg", ".exe", ".zip", ".exe", ".zip",
-                          ".apk", ".apk", ".apk", ".json", ".gz", ".sha256"])
+                          ".apk", ".apk", ".apk", ".json", ".gz", ".gz", ".sha256"])
         for architecture in ("amd64", "arm64"):
             for suffix in ("-setup.exe", ".zip"):
                 self.assertIn(f'HuarunWin-0.1.0-pre.42-windows-{architecture}{suffix}', info["assets"])
         self.assertIn("HuarunWin-0.1.0-pre.42-linux-amd64.tar.gz", info["assets"])
+        self.assertIn("HuarunWin-0.1.0-pre.42-proxy-source.tar.gz", info["assets"])
 
     def test_semantic_tag_overrides_pubspec_version(self):
         info = identity("refs/tags/v2.3.4")
@@ -225,6 +229,10 @@ class PublicationTests(unittest.TestCase):
                 for name in info["assets"]:
                     if Path(name).suffix in (".exe", ".zip", ".apk", ".dmg"):
                         self.assertIn(f"https://github.com/example/app/releases/download/{tag}/{name}", notes)
+                self.assertIn(f"/tree/{info['sha']}", notes)
+                self.assertIn(f"/archive/{info['sha']}.zip", notes)
+                self.assertIn(f"/download/{tag}/{info['asset_stem']}-proxy-source.tar.gz", notes)
+                self.assertIn(f"/blob/{info['sha']}/LICENSE", notes)
                 self.assertIn("logo=github", notes)
                 self.assertIn("logo=android", notes)
                 self.assertIn("logo=apple", notes)
@@ -243,7 +251,8 @@ class PublicationTests(unittest.TestCase):
                                    {"object": {"type": "commit", "sha": SHA}}]
         self.assertEqual(current_commit(api, "v1.0.0"), SHA)
 
-    def fake_api(self, fail_upload=False, tag="pre", published=False):
+    def fake_api(self, fail_upload=False, tag="pre", published=False, wrong_digest=False,
+                 missing_digest=False, advanced=False, retry_url=None):
         calls = []
         counter = 100
 
@@ -251,18 +260,26 @@ class PublicationTests(unittest.TestCase):
             nonlocal counter
             calls.append((method, path, data))
             if path.startswith("/git/ref/"):
-                return {"object": {"type": "commit", "sha": SHA}}
+                sha = "b" * 40 if advanced and len(calls) > 1 else SHA
+                return {"object": {"type": "commit", "sha": sha}}
             if path == "/releases/tags/" + tag:
+                assets = [{"id": 5, "name": "previous.zip"}]
+                if published or retry_url:
+                    if not retry_url:
+                        assets.clear()
+                    assets.extend({"id": i + 10, "name": name} for i, name in enumerate(self.info["assets"]))
                 return {"id": 1, "draft": tag != "pre" and not published,
                         "upload_url": "https://uploads.github.com/test{?name}",
-                        "body": SHA if published else "",
-                        "assets": ([{"id": i + 5, "name": name} for i, name in enumerate(self.info["assets"])]
-                                   if published else [{"id": 5, "name": "previous.zip"}])}
+                        "body": f"{SHA} {retry_url}" if retry_url else SHA if published else "",
+                        "assets": assets}
             if method == "POST" and path.startswith("https://uploads"):
                 counter += 1
                 if fail_upload and counter == 102:
                     raise RuntimeError("upload interrupted")
-                return {"id": counter}
+                path = kwargs["asset"]
+                sha = "0" * 64 if wrong_digest else hashlib.sha256(path.read_bytes()).hexdigest()
+                return {"id": counter, "name": path.name, "state": "uploaded", "size": path.stat().st_size,
+                        "digest": None if missing_digest else "sha256:" + sha}
             return {}
 
         return Mock(request=request), calls
@@ -275,15 +292,189 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(any(method == "PATCH" for method, _, _ in calls))
         self.assertNotIn(("DELETE", "/releases/assets/5", None), calls)
 
+    def test_upload_with_incorrect_digest_is_removed_before_changing_pre(self):
+        for option in ("wrong_digest", "missing_digest"):
+            api, calls = self.fake_api(**{option: True})
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "upload digest mismatch"):
+                publish(api, self.info, self.directory, "https://example.test/run")
+            self.assertIn(("DELETE", "/releases/assets/101", None), calls)
+            self.assertFalse(any(method == "PATCH" for method, _, _ in calls))
+            self.assertNotIn(("DELETE", "/releases/assets/5", None), calls)
+
+    def test_bad_anonymous_preview_download_removes_new_files_only(self):
+        digest = hashlib.sha256(b"package").hexdigest()
+        for error in (ValueError("Unavailable"), "0" * 64):
+            api, calls = self.fake_api()
+            downloads = [digest] * (len(self.info["assets"]) - 1) + [error]
+            with patch("release.public_asset", side_effect=downloads), self.assertRaises(ValueError):
+                publish(api, self.info, self.directory, "https://example.test/actions/runs/1")
+            deleted = [path for method, path, _ in calls if method == "DELETE"]
+            self.assertEqual(deleted, [f"/releases/assets/{101+i}" for i in range(len(downloads))])
+            self.assertFalse(any(method == "PATCH" for method, _, _ in calls))
+
+    def test_advanced_dev_keeps_previous_preview_after_checking_downloads(self):
+        api, calls = self.fake_api(advanced=True)
+        with patch("release.public_asset", return_value=hashlib.sha256(b"package").hexdigest()), \
+                self.assertRaisesRegex(ValueError, "Source changed"):
+            publish(api, self.info, self.directory, "https://example.test/actions/runs/1")
+        self.assertFalse(any(method == "PATCH" for method, _, _ in calls))
+        self.assertNotIn(("DELETE", "/releases/assets/5", None), calls)
+
+    def test_interrupted_preview_cleanup_rechecks_downloads_before_deleting_old_files(self):
+        url = "https://example.test/actions/runs/1"
+        api, calls = self.fake_api(retry_url=url)
+        with patch("release.public_asset", return_value="0" * 64), self.assertRaises(ValueError):
+            publish(api, self.info, self.directory, url)
+        self.assertTrue(all(method == "GET" for method, _, _ in calls))
+        with patch("release.public_asset", return_value=hashlib.sha256(b"package").hexdigest()):
+            self.assertTrue(publish(api, self.info, self.directory, url))
+        self.assertEqual([call for call in calls if call[0] != "GET"], [("DELETE", "/releases/assets/5", None)])
+
+    def public_build(self, info):
+        stem, tag = info["asset_stem"], info["tag"]
+        url = "https://github.com/example/app/actions/runs/456"
+        payloads = {name: name.encode() for name in info["assets"][:-1]}
+        local_checksums = self.directory / f"{stem}.sha256"
+
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+
+        records = []
+        for abi, arch in ABIS.items():
+            name = f"{stem}-android-{abi}.apk"
+            records.append({"file": name, "applicationId": APPLICATION_ID, "arch": arch,
+                            "platform": "Android", "version": info["app_version"],
+                            "sha256": digest(payloads[name]), "versionCode": ABI_VERSION_OFFSETS[abi] + 42,
+                            "certificateSha256": "1" * 64})
+
+        replies = {
+            f"/git/ref/tags/{tag}": {"object": {"type": "commit", "sha": SHA}},
+            "/actions/runs/456": {"head_sha": SHA, "run_number": 42},
+        }
+
+        def manifests():
+            payloads[f"{stem}-android-signing.json"] = json.dumps({
+                "channel": info["update_channel"], "packages": records,
+            }).encode()
+            payloads[local_checksums.name] = "".join(
+                f"{digest(payloads[name])}  {name}\n" for name in info["assets"][:-1]
+            ).encode()
+            local_checksums.write_bytes(payloads[local_checksums.name])
+            replies[f"/releases/tags/{tag}"] = {
+                "tag_name": tag, "draft": False, "prerelease": info["prerelease"],
+                "body": release_notes(info, url),
+                "assets": [{"name": name, "state": "uploaded", "size": len(data),
+                            "digest": "sha256:" + digest(data)} for name, data in payloads.items()],
+            }
+
+        def download(request, **kwargs):
+            self.assertFalse(request.has_header("Authorization"))
+            self.assertTrue(request.full_url.startswith(f"https://github.com/example/app/releases/download/{tag}/"))
+            return io.BytesIO(payloads[request.full_url.split("/")[-1]])
+
+        api = Mock()
+        api.request.side_effect = lambda method, path: replies[path]
+
+        def check(run_url=url):
+            with patch("release.urlopen", side_effect=download) as fetched, patch("builtins.print"):
+                verify_public(api, "example/app", info, run_url, local_checksums)
+                self.assertEqual(fetched.call_count, len(info["assets"]))
+
+        manifests()
+        return check, replies, payloads, records, manifests
+
+    def test_source_zip_compares_every_file_with_the_commit_without_credentials(self):
+        def bundle(files):
+            output = io.BytesIO()
+            with zipfile.ZipFile(output, "w") as archive:
+                for name, value in files.items():
+                    archive.writestr(f"app-{SHA}/" + name, value)
+            return output.getvalue()
+
+        original = {"LICENSE": b"GPL", "lib/main.dart": b"main() {}"}
+        with patch("release.subprocess.check_output", return_value=bundle(original)) as git:
+            for files in [original, {"LICENSE": b"GPL"}, dict(original, LICENSE=b"MIT"),
+                          dict(original, extra=b"unexpected")]:
+                with self.subTest(files=files), \
+                        patch("release.urlopen", return_value=io.BytesIO(bundle(files))) as fetch:
+                    if files == original:
+                        verify_client_source("example/app", SHA)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Public source ZIP"):
+                            verify_client_source("example/app", SHA)
+                    request = fetch.call_args.args[0]
+                    self.assertFalse(request.has_header("Authorization"))
+                    self.assertEqual(request.full_url, f"https://github.com/example/app/archive/{SHA}.zip")
+                    self.assertEqual(git.call_args.args[0][-1], SHA)
+
+    def test_public_downloads_have_matching_hashes_and_android_identities(self):
+        check, replies, payloads, records, manifests = self.public_build(self.info)
+        check()
+        payloads[self.info["asset_stem"] + "-proxy-source.tar.gz"] = b"truncated"
+        with self.assertRaisesRegex(ValueError, "download digest mismatch"):
+            check()
+        records[0]["certificateSha256"] = "2" * 64
+        manifests()
+        with self.assertRaisesRegex(ValueError, "same signing identity"):
+            check()
+        replies["/releases/tags/pre"]["assets"].pop()
+        with self.assertRaisesRegex(ValueError, "attachment list"):
+            check()
+
+    def test_public_preview_requires_the_expected_tag_run_links_and_manifest(self):
+        check, replies, _, _, manifests = self.public_build(self.info)
+        with self.assertRaisesRegex(ValueError, "different run"):
+            check("https://github.com/example/app/actions/runs/444")
+        (self.directory / self.info["assets"][-1]).write_bytes(b"other file")
+        with self.assertRaisesRegex(ValueError, "locally verified"):
+            check()
+        for broken in ("-proxy-source.tar.gz", "/LICENSE", "-android-arm64-v8a.apk", "/archive/"):
+            manifests()
+            release = replies["/releases/tags/pre"]
+            release["body"] = release["body"].replace(broken, "missing")
+            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, "download link"):
+                check()
+        manifests()
+        replies["/git/ref/tags/pre"]["object"]["sha"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "release identity"):
+            check()
+
+    def test_public_formal_dispatch_uses_original_version_codes_and_source(self):
+        info = identity("refs/tags/v2.3.4", GITHUB_RUN_NUMBER="43")
+        check, replies, _, records, manifests = self.public_build(info)
+        rerun = "https://github.com/example/app/actions/runs/678"
+        (self.directory / info["assets"][-1]).write_bytes(b"newer local build")
+        check(rerun)
+        records[0]["versionCode"] += 1
+        manifests()
+        with self.assertRaisesRegex(ValueError, "signing record"):
+            check(rerun)
+        replies["/actions/runs/456"]["head_sha"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "different source"):
+            check(rerun)
+
+    def test_public_redirect_errors_do_not_print_temporary_download_parameters(self):
+        with patch("release.urlopen", side_effect=URLError("temporary-redirect")), patch("release.time.sleep"):
+            with self.assertRaisesRegex(ValueError, "Cannot download package.apk") as error:
+                public_asset("https://example.test/package.apk")
+            self.assertTrue(error.exception.__suppress_context__)
+
     def test_replaces_old_assets_only_after_publication(self):
         api, calls = self.fake_api()
-        self.assertTrue(publish(api, self.info, self.directory, "https://example.test/run"))
-        patch = next(i for i, call in enumerate(calls) if call[0:2] == ("PATCH", "/releases/1"))
+        def download(request, **kwargs):
+            self.assertFalse(request.has_header("Authorization"))
+            self.assertFalse(any(method in ("PATCH", "DELETE") for method, _, _ in calls))
+            return io.BytesIO(b"package")
+        with patch("release.urlopen", side_effect=download) as fetched:
+            self.assertTrue(publish(api, self.info, self.directory, "https://example.test/actions/runs/1"))
+            self.assertEqual([call.args[0].full_url for call in fetched.call_args_list],
+                             ["https://example.test/releases/download/pre/" + name for name in self.info["assets"]])
+        update = next(i for i, call in enumerate(calls) if call[0:2] == ("PATCH", "/releases/1"))
         delete = calls.index(("DELETE", "/releases/assets/5", None))
-        self.assertGreater(delete, patch)
-        self.assertEqual(calls[patch][2]["prerelease"], True)
-        self.assertEqual(calls[patch][2]["make_latest"], "false")
-        self.assertIn("Preview changes", calls[patch][2]["body"])
+        self.assertGreater(delete, update)
+        self.assertEqual(calls[update][2]["prerelease"], True)
+        self.assertEqual(calls[update][2]["make_latest"], "false")
+        self.assertIn("Preview changes", calls[update][2]["body"])
 
     def test_tag_uses_hub_notes_without_uploading_a_changelog_snapshot(self):
         self.info = identity("refs/tags/v2.3.4")

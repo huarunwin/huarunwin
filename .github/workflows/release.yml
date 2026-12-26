@@ -114,7 +114,68 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  android-core:
+    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
+    name: Android core ${{ matrix.abi }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+          - abi: x86_64
+            target: x86_64-linux-android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate formal tag Hub changelog
+        run: python3 tool/ci/release.py validate
+      - name: Install Android cross-compilers
+        run: |
+          sdkmanager --install 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target '${{ matrix.target }}'
+          case "$(uname -m)" in
+            arm64) arch=arm64; sha=dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2 ;;
+            x86_64) arch=amd64; sha=b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750 ;;
+            *) exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://go.dev/dl/go1.27.3.darwin-$arch.tar.gz" -o go.tar.gz
+          echo "$sha  go.tar.gz" | shasum -a 256 -c -
+          tar -xzf go.tar.gz
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+      - name: Build and verify Concord and JNI
+        run: python3 tool/build_proxy_android.py --abi '${{ matrix.abi }}'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-core-${{ matrix.abi }}
+          path: build/proxy/jniLibs/*/*.so
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
+      - name: Collect corresponding proxy sources
+        if: matrix.abi == 'arm64-v8a' && github.event_name != 'pull_request'
+        run: |
+          python3 tool/ci/release.py metadata
+          python3 tool/package_proxy_sources.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.abi == 'arm64-v8a' && github.event_name != 'pull_request'
+        with:
+          name: package-proxy-source
+          path: build/release/packages/*-proxy-source.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
   android:
+    needs: android-core
     if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
     runs-on: macos-15
     timeout-minutes: 90
@@ -141,6 +202,13 @@ jobs:
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: android-core-*
+          merge-multiple: true
+          path: build/proxy/jniLibs
+      - name: Install pinned Android SDK
+        run: sdkmanager --install 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358'
       - name: Compile Android application and instrumentation
         run: |
           flutter build apk --debug --no-pub
@@ -329,6 +397,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

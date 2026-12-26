@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,15 +21,42 @@ import 'ui/app_updates.dart';
 import 'ui/app_library_navigation.dart';
 import 'ui/android_incoming_apks.dart';
 import 'ui/mac_window.dart';
+import 'ui/proxy_dashboard.dart';
+import 'ui/proxy/dashboard.dart';
+import 'services/proxy_controller.dart';
 import 'ui/theme.dart';
+
+Stream<LicenseEntry> projectLicenses({required bool android}) async* {
+  final gpl = await rootBundle.loadString('LICENSE');
+  yield LicenseEntryWithLineBreaks(
+    const ['华润赢客户端'],
+    'Copyright © 2026 华润赢项目著作权人\n'
+    'GNU General Public License 第 3 版（GPL-3.0-only）\n'
+    '本软件不附带任何担保。修改及再分发时请遵守以下许可。\n\n$gpl',
+  );
+  final notices = await rootBundle.loadString('assets/licenses/flclash.txt');
+  yield LicenseEntryWithLineBreaks(const [
+    'FlClash',
+    'Prism UI',
+  ], '$notices\n\n$gpl');
+  if (android) {
+    final concord = await rootBundle.loadString('assets/licenses/concord.txt');
+    yield LicenseEntryWithLineBreaks(const ['Concord'], '$concord\n\n$gpl');
+    final apache = await rootBundle.loadString('assets/licenses/apksig.txt');
+    yield LicenseEntryWithLineBreaks(
+      const ['Gson'],
+      'Gson 2.11.0 · Copyright Google LLC · Apache License 2.0\n'
+      'https://github.com/google/gson/tree/gson-parent-2.11.0\n\n'
+      '${apache.substring(apache.indexOf("Apache License\n"))}',
+    );
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      '华润赢客户端',
-    ], await rootBundle.loadString('LICENSE'));
-  });
+  LicenseRegistry.addLicense(
+    () => projectLicenses(android: Platform.isAndroid),
+  );
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     LicenseRegistry.addLicense(() async* {
@@ -114,10 +140,33 @@ Future<void> main() async {
     foreground: Platform.isAndroid ? AndroidDownloadForeground() : null,
   );
   await downloads.restore();
+  final proxy = Platform.isAndroid ? ProxyController() : null;
+  if (proxy != null) unawaited(proxy.refreshState());
   runApp(
     HuarunApp(
       controller: controller,
       downloads: downloads,
+      proxyDashboard: proxy != null
+          ? (
+              page: AndroidProxyDashboard(
+                preferences: preferences,
+                controller: proxy,
+              ),
+              connected: proxy.connected,
+              open: proxy.openRequest,
+            )
+          : kDebugMode &&
+                const bool.fromEnvironment('HUARUNWIN_PROXY_PREVIEW') &&
+                !Platform.isIOS
+          ? (
+              page: ProxyDashboardView(
+                preferences: preferences,
+                cardBuilder: previewProxyCard,
+              ),
+              connected: null,
+              open: null,
+            )
+          : null,
       onReady: (context) =>
           checkAppUpdate(context, manager: downloads, silent: true),
     ),
@@ -132,10 +181,12 @@ class HuarunApp extends StatefulWidget {
     required this.controller,
     required this.downloads,
     this.onReady,
+    this.proxyDashboard,
   });
   final AppController controller;
   final DownloadManager downloads;
   final void Function(BuildContext context)? onReady;
+  final ProxyDashboard? proxyDashboard;
   @override
   State<HuarunApp> createState() => _HuarunAppState();
 }
@@ -249,6 +300,7 @@ class _HuarunAppState extends State<HuarunApp> {
           controller: widget.controller,
           downloads: widget.downloads,
           libraryRequests: _libraryRequests,
+          proxyDashboard: widget.proxyDashboard,
         ),
       ),
     ),

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
@@ -15,6 +14,7 @@ import 'package:huarunwin/ui/licenses_page.dart';
 import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/settings.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'downloads_page_test.dart' show RefreshableDownloads;

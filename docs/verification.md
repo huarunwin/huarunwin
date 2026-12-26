@@ -1,5 +1,59 @@
 # 验证记录
 
+## 2026-12-27 Android 代理仪表盘与 GPL 本地候选版
+
+本节对应 `0.11.0+15` 的本地构建。下方同日的调试预览仅记录早期阶段。已按[实施方案](proxy-dashboard.md)接入 Android 代理页，保留华润赢的包名、应用库和更新体系。客户端的 GPL 正文来自根目录 `LICENSE`。在模拟器的“关于华润赢 → 软件许可”中确认项目置顶，可打开全文。
+
+### 已公开的旧包
+
+匿名下载 [pre](https://github.com/huarunwin/huarunwin/releases/tag/pre) 当时指向的 `0.8.0-pre.51` 与 [v0.10.0](https://github.com/huarunwin/huarunwin/releases/tag/v0.10.0) 各 12 个附件。24 个下载均成功，清单中各包的 SHA-256 和两组 Android 签名记录均核对通过。两次构建共六份 APK 均无 Concord，随包许可仍为旧版源码查看与审计许可。上述结果只适用于当时的旧包。另按两份发布提交和当时的主分支提交下载公开源码 ZIP，与相应 Git 归档逐文件核对通过。
+
+两组旧包还检查了 4 份 Windows 便携 ZIP 的主程序架构及压缩内容完整性、2 份 Linux 归档的 ELF 架构与执行权限，以及 4 份只读挂载的 macOS DMG 中的应用身份、架构及本地签名完整性。旧版桌面包内的 Flutter 许可正文与其各自提交相同，旧 Windows 包使用 CRLF 换行。4 个 Windows 安装 EXE 只核对了摘要和 PE 文件头，没有运行安装程序。新增的 `.gitattributes` 在隔离仓库启用 `core.autocrlf=true` 后验证，普通对照文件转换为 CRLF，7 份许可与隐私正文仍与源码逐字节一致。
+
+将两份公开的 x86_64 APK 分别安装在空白、断网的 Android 15 模拟器中，核对包名、版本和版本码。预发布版为 `0.8.0-pre.51`（4051），正式版为 `0.10.0`（4056）。两者均能冷启动，窄屏的应用库仍在底栏第二项，发现右上角没有入口，宽屏和窄屏均没有代理页。分别打开“关于华润赢 → 软件许可 → 华润赢客户端”，两者都显示“华润赢源码查看与审计许可 1.0”。未使用联网的目录数据。并行构建期间正式版所在模拟器出现过系统进程无响应，宽屏重启命令一次等待超时，随后实际页面正常显示。当时的事件日志未见华润赢进程的崩溃或无响应记录。
+
+增加更新固定预发布前的匿名下载检查后，再次用当时公开的 12 个 `pre` 附件实测，全部与本地保留的历史包摘要一致。此时 `dev` 与 `pre` 指向同一提交 `6e479d22`，公开 Hub 两个渠道仍为 `0.10.0`。新流程对 13 个附件的上传、检查失败保留旧包、构建期间分支前进及中断后重试通过模拟测试。本轮没有触发远程发布。
+
+### 本地 Android 验收
+
+- 在 Android 15 的独立 x86_64 模拟器上核对发现页右上角应用库、返回路径、五项底栏、侧栏中机场下方的代理入口、卡片编辑、拖动和替换。切换宽度及覆盖安装后重新核对配置、模式和卡片布局。
+- 无配置时点击启停进入添加页，不申请 VPN 权限。通过系统文件选择器导入虚构的内联 YAML。核对拒绝授权后重试、通知授权后补发、通知断开、后台运行、系统撤销 VPN 后状态归零和再次连接。未读取个人订阅。
+- 使用独立的回环测试服务。直连收到 32,907 字节，拒绝规则下目标没有收到请求，全局模式下经 SOCKS5 代理收到一次性响应。传输中切换宽窄屏，核对连接统计和列表一致、单独结束连接后隧道仍在。关闭 VPN 再启动本机代理时，HTTP 与 SOCKS5 均可用，未建立 VPN 隧道。断开后本机端口拒绝连接。
+- 最后一轮在同签名覆盖安装的 Profile 包上冷启动成功。使用测试节点持续传输 7,028,736 字节，宽屏切到窄屏后传输完成，接收内容的 SHA-256 与发送内容一致。核对满 60 个采样点后的速度曲线，两个宽度下均未遮挡累计数值。断开后计时归零，系统隧道已移除。
+- 核对暗色双列与四栏、流量按日期选择、暂停及重新启用。覆盖安装后保留旧版当天流量。在断开状态下通过服务管理拖动排序、停用一项并保存，卡片改为显示排序后的前四个已启用服务。未发起外部服务探测。
+- 通过 `AndroidJUnitRunner` 运行 `ProxyCoreTest` 和 `DailyTrafficTest`，共 2 项通过。覆盖打包的 JNI 内核、本机转发、连接计数、单日记录迁移、停用再开启、清除、跨午夜及夏令时的七日窗口。一次多项构建并行时调试包冷启动出现等待超时和跳帧，随后确认目录与仪表盘均可进入。没有以该次结果推断正式包性能。
+- 本地调试签名与上述两次公开构建的签名均不同。模拟器覆盖安装只验证了本地同签名版本，不能据此判断公开包升级结果。没有 Android ARM 真机端到端验证，没有使用真实订阅或逐项探测外部服务。
+
+### 本地 Release 优化验证
+
+在单独的工作副本中使用一次性测试证书和 `0.11.0-qa.15` 标识，调用 Android CI 的构建与签名校验脚本。只验证 Release 优化和本地流程，未使用 GitHub 的签名身份，也没有把测试证书或这批 APK 作为交付物。三份 APK 各含 7 个原生库和共 403 个文件。对实际签名包检查了应用 ID、证书、版本、ABI、原生库的 ELF 类型及所有 LOAD 段对齐、ZIP 对齐、VPN 服务、随包文档和个人路径。R8 映射保留 JNI 入口、回调接口及 VPN 服务名称。
+
+另用空白的 Android 15 x86_64 模拟器冷启动该优化包。关闭出口 IP 查询，通过系统文件选择器导入虚构的 YAML，切到全局模式并选中本机回环节点。首次授权前没有系统隧道，授权后出现隧道和通知授权提示。首次长传输期间模拟器截图命令超时，该轮没有取得最终摘要。将截图与传输分开后，在飞行模式、Wi-Fi 关闭、无默认网络的环境中，测试流量经 VPN 和本机 SOCKS5 节点转发。宽屏切回窄屏，完整收到 4,685,824 字节且 SHA-256 一致。断开后系统隧道消失，再次冷启动不自动重连，配置、所选节点、模式与出口显示设置均保留。另核对应用库的系统返回路径、GPL 正文、侧栏、卡片编辑和内存详情。
+
+### 项目检查
+
+`fvm flutter analyze --no-pub` 无问题，`fvm flutter test --no-pub --concurrency=2 --reporter expanded` 共 628 项通过。发布脚本 `python3 -m unittest discover -s tool/ci -p 'test_*.py'` 共 44 项通过，工作流 actionlint、打包脚本语法和 `git diff --check` 通过。macOS 安装助手和管理员助手的本地检查通过，未安装系统服务。代理依赖源码包包含 451 份 Cargo 依赖、54 份 Go 模块和 Concord、Prism UI、Gson 源码，核对 508 个 SHA-256 及随包声明。
+
+- Android 的 Debug 与 Profile 共 6 份 APK 均核对包名、签名、版本、ABI、内核库、ELF 与 ZIP 的 16 KiB 对齐、VPN 服务的非导出及权限限制、项目许可、两份第三方说明和隐私正文。armeabi-v7a、arm64-v8a、x86_64 的版本码依次为 1015、2015、4015。每份 Profile 包检查 582 个文件，未发现本机个人路径。
+- 重新运行固定版本的三架构原生构建，9 个库均与隔离打包前保留的输入逐字节相同。对输入执行 NDK 的 `llvm-strip --strip-unneeded` 后与各 Profile 包中的对应文件核对。
+- Apple Silicon 和 Intel 的两份 macOS DMG 均通过镜像校验。分别只读挂载，核对主程序、Flutter 应用框架和安装助手的架构以及应用身份、本地签名和随包四份文档。每份检查 54 个文件，未发现本机个人路径。未据此推断在两种硬件上的启动结果。
+
+### 范围
+
+本轮只给 Android 接入内核。当前支持 IPv4 隧道、系统 DNS 和内联节点、组及规则，详细差异见[当前实现](proxy-dashboard.md#当前实现)。没有验证与上游逐像素相同。桌面默认不启用代理，iOS 保持原导航。未在本机生成 Windows、Linux 或 iOS 新安装包。未使用 GitHub 渠道密钥、Developer ID 或公证服务。
+
+## 2026-12-27 工具链对齐与代理导航调试预览
+
+按[代理仪表盘实施方案](proxy-dashboard.md)将本地与 CI 共用的 Flutter 版本升至 3.50.3，随附 Dart 3.14.3。本地通过 `fvm flutter analyze --no-pub`、`fvm flutter test --no-pub --concurrency=4` 全部 595 项、`python3 -m unittest discover -s tool/ci -p 'test_*.py'` 全部 32 项和 `git diff --check`。
+
+- Android 用 `fvm flutter build apk --debug --no-pub` 生成通用 APK。通过 `aapt dump badging` 核对应用 ID 为 `win.huarun.huarunwin`，版本为 `0.10.0+14`，最低 API 24，编译和目标 API 37。Gradle 的 `:app:assembleDebugAndroidTest` 已编译设备测试包，`:app:testDebugUnitTest` 报告 `NO-SOURCE`。构建仍有 Gradle 10 兼容性弃用提示，设备测试中的 `sharedUserId` 也有弃用警告。
+- 通过 `fvm flutter build apk --debug --no-pub --split-per-abi --dart-define=HUARUNWIN_PROXY_PREVIEW=true` 生成三份调试预览包。使用 Android SDK 的 `aapt` 核对包名、版本、API 和实际 ABI，armeabi-v7a、arm64-v8a、x86_64 版本码分别为 1014、2014、4014，三份均通过 `apksigner verify`。
+- macOS 使用 `fvm flutter build macos --release --no-pub` 构建成功。通过 `codesign --verify --deep --strict` 本地校验，主程序、App.framework 和安装助手均含 x86_64 与 arm64。`python3 tool/check_installer.py` 普通用户检查通过。`python3 tool/check_admin_helper.py` 首次并行编译超时，单独重跑通过，未安装系统服务。此结果未验证 Developer ID 签名或公证。
+- 新增测试覆盖 899/900 dp 导航切换、图标侧栏、连接状态读屏提示、窄屏应用库返回和下载跳转、iOS 原导航、布局偏好恢复、卡片增删和顺序保存、四栏替换与双倍字号。
+- 使用 Flutter 测试渲染器检查发现、代理、卡片编辑底部面板和宽屏侧栏，使用示例目录和本地测试字体。连接提示使用测试状态源，卡片内容为调试预览，未发起 VPN 授权或代理连接。
+
+本次未做 Android 真机安装和 instrumentation 运行，未构建 iOS、Linux 或 Windows，未发布安装包。正式构建仍沿用原导航。代理内核、配置导入、节点选择、实时流量及逐项视觉对照仍待实施。
+
 ## 2026-12-24 移除旧静态镜像内容源
 
 移除 `huarunwin/huarunwin-static` 对应的 `GitHub 镜像`、`GH-Proxy` 与 `jsDelivr 镜像` 内容来源，保留“自动（华润赢网站 → GitHub Pages）”“华润赢网站”“GitHub Pages”三个选项；已保存的旧内容源偏好升级时自动迁回自动模式，客户端更新与 GitHub Release 安装包下载继续保留直连与 GH-Proxy 自动回退。

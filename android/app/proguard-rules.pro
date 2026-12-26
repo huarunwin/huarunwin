@@ -13,3 +13,10 @@
 # Optional LDAP certificate stores use JNDI, which Android does not provide.
 # APK signing and PKCS#12 backup do not use these stores.
 -dontwarn javax.naming.**
+
+# FlClash JNI uses these exact names for native entry points and callbacks.
+-keep class com.follow.clash.core.mobile.** { *; }
+-keep interface com.follow.clash.core.FrameReceiver { *; }
+-keep interface com.follow.clash.core.PlatformHost { *; }
+-keepclassmembers class * implements com.follow.clash.core.FrameReceiver { *; }
+-keepclassmembers class * implements com.follow.clash.core.PlatformHost { *; }

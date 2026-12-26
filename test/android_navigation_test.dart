@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
@@ -13,9 +12,11 @@ import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/app_download_button.dart';
 import 'package:huarunwin/ui/app_library_page.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
+import 'package:huarunwin/ui/home.dart';
 import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/settings.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class NavigationPages extends CatalogRepository {
@@ -93,6 +94,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 844),
     double textScale = 1,
+    ProxyDashboard? proxyDashboard,
     FakeViewPadding padding = const FakeViewPadding(top: 32, bottom: 24),
   }) async {
     tester.view.physicalSize = size;
@@ -106,7 +108,11 @@ void main() {
     addTearDown(tester.view.resetViewPadding);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
-      HuarunApp(controller: controller, downloads: downloads),
+      HuarunApp(
+        controller: controller,
+        downloads: downloads,
+        proxyDashboard: proxyDashboard,
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -422,6 +428,179 @@ void main() {
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iOS keeps its library tab even when a dashboard is supplied', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      size: const Size(800, 844),
+      proxyDashboard: (page: const Text('仪表盘'), connected: null, open: null),
+    );
+    expect(
+      tester
+          .widget<CompactNavigation>(find.byType(CompactNavigation))
+          .destinations
+          .map((tab) => tab.label),
+      ['发现', '应用库', '设置'],
+    );
+    tester.view.physicalSize = const Size(900, 844);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-proxy')), findsNothing);
+    expect(find.byKey(const ValueKey('nav-library')), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets(
+    'proxy notification selects the same dashboard on cold and warm opens',
+    (tester) async {
+      final open = ValueNotifier(true);
+      addTearDown(open.dispose);
+      await show(
+        tester,
+        proxyDashboard: (
+          page: const Text('代理仪表盘'),
+          connected: null,
+          open: open,
+        ),
+      );
+      expect(find.text('代理仪表盘'), findsOneWidget);
+      expect(open.value, isFalse);
+      await select(tester, '设置');
+      open.value = true;
+      await tester.pumpAndSettle();
+      expect(index(tester), 3);
+      expect(open.value, isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'dashboard uses one navigation and survives sidebar transitions',
+    (tester) async {
+      const dashboard = TextField(key: ValueKey('dashboard'));
+      final field = find.byKey(dashboard.key!);
+      final connected = ValueNotifier(false);
+      addTearDown(connected.dispose);
+      await show(
+        tester,
+        proxyDashboard: (page: dashboard, connected: connected, open: null),
+      );
+      expect(find.byKey(dashboard.key!, skipOffstage: false), findsNothing);
+      expect(
+        tester
+            .widget<CompactNavigation>(find.byType(CompactNavigation))
+            .destinations
+            .map((tab) => tab.label),
+        ['发现', 'VPS', '机场', '代理', '设置'],
+      );
+      expect(find.byTooltip('应用库'), findsOneWidget);
+      await select(tester, '机场');
+      expect(index(tester), 2);
+      expect(path(tester), '/jichang');
+      await select(tester, '代理');
+      expect(index(tester), 3);
+      final dashboardState = tester.state(field);
+      await select(tester, '设置');
+      connected.value = true;
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(find.bySemanticsLabel('代理')).value, '已连接');
+      await select(tester, '代理');
+      expect(tester.state(field), same(dashboardState));
+      tester.view.physicalSize = const Size(900, 844);
+      await tester.pumpAndSettle();
+      final proxy = find.byKey(const ValueKey('nav-proxy'));
+      expect(tester.getSemantics(proxy).value, '已连接');
+      connected.value = false;
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(proxy).value, isEmpty);
+      final airport = find.byKey(const ValueKey('nav-site-/jichang'));
+      expect(
+        tester.getTopLeft(proxy).dy,
+        greaterThan(tester.getTopLeft(airport).dy),
+      );
+      expect(tester.state(field), same(dashboardState));
+      await tester.tap(find.byTooltip('收起侧边栏'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-library')));
+      await tester.pumpAndSettle();
+      final library = tester.state(find.byType(AppLibraryPage));
+      expect(find.byTooltip('返回'), findsNothing);
+      tester.view.physicalSize = const Size(899, 844);
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(AppLibraryPage)), same(library));
+      expect(find.byType(CompactNavigation), findsNothing);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(index(tester), 3);
+      expect(tester.state(field), same(dashboardState));
+      await select(tester, '发现');
+      expect(find.byTooltip('应用库'), findsOneWidget);
+      tester.view.physicalSize = const Size(900, 844);
+      await tester.pumpAndSettle();
+      expect(find.byType(CompactNavigation), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(PageHeader),
+          matching: find.byTooltip('应用库'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(proxy);
+      await tester.pumpAndSettle();
+      expect(tester.state(field), same(dashboardState));
+      expect(repository.requests, ['/jichang']);
+    },
+  );
+
+  testWidgets('standalone library keeps search and resets on new downloads', (
+    tester,
+  ) async {
+    final connected = ValueNotifier(false);
+    addTearDown(connected.dispose);
+    await show(
+      tester,
+      proxyDashboard: (
+        page: const Text('仪表盘'),
+        connected: connected,
+        open: null,
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '示例应用 0');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('应用库'));
+    await tester.pumpAndSettle();
+    final library = tester.state(find.byType(AppLibraryPage));
+    expect(find.byType(CompactNavigation), findsNothing);
+    await tester.enterText(find.byType(TextField), 'old search');
+    await tester.pumpAndSettle();
+    tester.testTextInput.hide();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(index(tester), 0);
+    expect(find.text('示例应用 0'), findsWidgets);
+    await tester.tap(find.byTooltip('应用库'));
+    await tester.pumpAndSettle();
+    expect(find.text('old search'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    tester
+        .widget<AppDownloadButton>(find.byType(AppDownloadButton).first)
+        .onStarted();
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(AppLibraryPage)), same(library));
+    expect(find.text('暂无下载任务'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '示例应用 0',
     );
     expect(tester.takeException(), isNull);
   });

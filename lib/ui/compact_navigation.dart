@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
@@ -399,6 +399,7 @@ class _NavigationDockState extends State<_NavigationDock>
               button: true,
               selected: index == widget.selectedIndex,
               label: destination.label,
+              value: destination.tooltip,
               onTap: () => _select(index),
               child: ExcludeSemantics(
                 child: FocusableActionDetector(

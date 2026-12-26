@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
@@ -13,6 +12,7 @@ import 'package:huarunwin/services/mac_downloads.dart';
 import 'package:huarunwin/ui/adaptive_dialog.dart';
 import 'package:huarunwin/ui/release_download_dialog.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 GitHubRelease release(String tag, {bool pre = false, bool latest = false}) =>
     GitHubRelease(

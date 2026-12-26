@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/services/android_package.dart';
 import 'package:huarunwin/ui/downloads_page.dart';
+import 'package:material_ui/material_ui.dart';
 
 class LinuxPageInstaller extends NativeInstaller {}
 

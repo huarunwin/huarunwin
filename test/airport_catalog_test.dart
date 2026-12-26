@@ -1,12 +1,13 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'material_tooltip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html;
 import 'package:huarunwin/data/site_models.dart';
 import 'package:huarunwin/data/site_parser.dart';
 import 'package:huarunwin/ui/airport_catalog.dart';
 import 'package:huarunwin/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 const monthly = SiteItem(
   title: '月付机场',
@@ -159,7 +160,7 @@ void main() {
         expectSingleRow();
         await select('airport-filter-traffic', 'airport-traffic-1000');
         expect(find.text('没有找到匹配的机场'), findsOneWidget);
-        expect(find.byTooltip('明确月流量下限：至少 1000 GB / 月'), findsOneWidget);
+        expect(materialTooltip('明确月流量下限：至少 1000 GB / 月'), findsOneWidget);
         expectSingleRow();
         await select('airport-filter-traffic', 'airport-traffic-200');
         await select('airport-filter-付款周期', 'airport-付款周期-月付');

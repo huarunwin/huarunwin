@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'mac_window.dart';
 import 'page_components.dart';
@@ -258,12 +258,14 @@ class SidebarItem extends StatefulWidget {
     required this.onTap,
     this.nested = false,
     this.count = 0,
+    this.showStatus = false,
   });
 
   final String title;
   final IconData icon;
   final bool selected, nested;
   final int count;
+  final bool showStatus;
   final VoidCallback onTap;
 
   @override
@@ -352,10 +354,17 @@ class _SidebarItemState extends State<SidebarItem> {
                             children: [
                               SizedBox(
                                 width: 56,
-                                child: Icon(
-                                  widget.icon,
-                                  size: 22,
-                                  color: colors.onSurfaceVariant,
+                                child: Center(
+                                  child: Badge(
+                                    isLabelVisible: widget.showStatus,
+                                    backgroundColor: Colors.green,
+                                    smallSize: 8,
+                                    child: Icon(
+                                      widget.icon,
+                                      size: 22,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
                                 ),
                               ),
                               Expanded(

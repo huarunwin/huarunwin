@@ -1,14 +1,21 @@
 """Release metadata and GitHub publication; no credentials are stored on disk."""
 
 import hashlib
+from http.client import HTTPException
+import io
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+import zipfile
+
+from android_release import ABIS, ABI_VERSION_OFFSETS, APPLICATION_ID
 
 
 OUTPUT = Path("build/release")
@@ -21,7 +28,7 @@ PACKAGES = ("macos-arm64.dmg", "macos-amd64.dmg",
             "windows-amd64-setup.exe", "windows-amd64.zip",
             "windows-arm64-setup.exe", "windows-arm64.zip", "android-armeabi-v7a.apk",
             "android-arm64-v8a.apk", "android-x86_64.apk", "android-signing.json",
-            "linux-amd64.tar.gz")
+            "linux-amd64.tar.gz", "proxy-source.tar.gz")
 
 
 def validate_channel(data):
@@ -158,8 +165,8 @@ class GitHub:
             raise RuntimeError(f"GitHub API returned HTTP {error.code}") from None
 
 
-def current_commit(api, tag):
-    ref = "heads/dev" if tag == "pre" else "tags/" + quote(tag, safe="")
+def current_commit(api, tag, *, published=False):
+    ref = "heads/dev" if tag == "pre" and not published else "tags/" + quote(tag, safe="")
     obj = api.request("GET", "/git/ref/" + ref)["object"]
     for _ in range(8):
         if obj["type"] == "commit":
@@ -242,8 +249,163 @@ macOS 安装包目前使用 ad-hoc 签名，尚未接入 Apple Developer ID 签�
             "Setup 为安装版，Portable 需完整解压后运行 `huarunwin.exe`。\n"
             "Linux：amd64 下载 tar.gz 后解压，运行其中的 `huarunwin`；需要系统已安装 GTK 3 运行库。\n"
             + macos_notes
-            + f'\n源码：`{info["sha"]}` · [构建记录]({run_url})\n\n'
-            "证书指纹见 android-signing.json 附件，文件校验值见 .sha256 附件。")
+            + f'\n[对应源码]({repository_url}/tree/{info["sha"]}) '
+            f'· [源码 ZIP]({repository_url}/archive/{info["sha"]}.zip) '
+            f'· [代理依赖源码]({download_root}/{info["asset_stem"]}-proxy-source.tar.gz) '
+            f'· [GPL-3.0-only]({repository_url}/blob/{info["sha"]}/LICENSE) '
+            f'· [构建记录]({run_url})\n\n'
+            f'[Android 证书指纹]({download_root}/{info["asset_stem"]}-android-signing.json) '
+            f'· [SHA-256 校验值]({download_root}/{info["asset_stem"]}.sha256)')
+
+
+def sha256_of(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return sha256_of(stream)
+
+
+def verify_upload(asset, path):
+    if (asset.get("name") != path.name or asset.get("size") != path.stat().st_size
+            or asset.get("state") != "uploaded"):
+        raise ValueError(f"GitHub did not accept the complete asset: {path.name}")
+    digest = file_digest(path)
+    if asset.get("digest") != "sha256:" + digest:
+        raise ValueError(f"GitHub upload digest mismatch: {path.name}")
+    return digest
+
+
+def public_asset(url, *, byte_limit=None):
+    # Public links must work without a runner token, including any CDN redirect.
+    request = Request(url, headers={"Cache-Control": "no-cache"})
+    for attempt in range(4):
+        try:
+            with urlopen(request, timeout=120) as response:
+                if byte_limit is None:
+                    return sha256_of(response)
+                data = response.read(byte_limit + 1)
+                if len(data) > byte_limit:
+                    raise ValueError("Unexpected public download size")
+                return data
+        except (OSError, URLError, HTTPException):
+            if attempt == 3:
+                # Redirects can include short-lived signed CDN parameters.
+                raise ValueError(f"Cannot download {url.split('/')[-1]} anonymously") from None
+            time.sleep(3 * 2 ** attempt)
+
+
+def verify_client_source(repo, sha):
+    """Before publication, compare the public ZIP with exactly what Git exports."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Invalid source commit")
+    prefix = f"{repo.split('/')[-1]}-{sha}/"
+    local = subprocess.check_output(["git", "archive", "--format=zip", f"--prefix={prefix}", sha])
+    data = public_asset(f"https://github.com/{repo}/archive/{sha}.zip",
+                        byte_limit=len(local) * 2 + 1024 * 1024)
+    with zipfile.ZipFile(io.BytesIO(local)) as expected, zipfile.ZipFile(io.BytesIO(data)) as public:
+        files = {entry.filename: entry for entry in expected.infolist() if not entry.is_dir()}
+        names = [entry.filename for entry in public.infolist() if not entry.is_dir()]
+        if not files or len(names) != len(files) or set(names) != set(files):
+            raise ValueError("Public source ZIP has missing, duplicate or unexpected files")
+        for path, entry in files.items():
+            if (public.getinfo(path).file_size != entry.file_size
+                    or public.read(path) != expected.read(entry)):
+                raise ValueError(f"Public source ZIP differs from Git: {path}")
+    print(f"Verified public client source ZIP: {len(files)} files")
+
+
+def verify_preview_downloads(run_url, digests):
+    # A published pre release can serve both sets of versioned filenames.
+    # Keep the last working tag and links until every new file is readable.
+    project = run_url.split("/actions/runs/", 1)[0]
+    for name, digest in digests.items():
+        if public_asset(f"{project}/releases/download/pre/{name}") != digest:
+            raise ValueError(f"Preview download digest mismatch: {name}")
+
+
+def verify_public(api, repo, info, run_url, checksums_path):
+    tag = quote(info["tag"], safe="")
+    release = api.request("GET", f"/releases/tags/{tag}")
+    body = release.get("body") or ""
+    if (release.get("draft") or release.get("prerelease") != info["prerelease"]
+            or release.get("tag_name") != info["tag"]
+            or current_commit(api, info["tag"], published=True) != info["sha"]):
+        raise ValueError("Public release identity does not match this build")
+    remote = {asset["name"]: asset for asset in release["assets"]}
+    if set(info["assets"]) != set(remote) or len(remote) != len(release["assets"]):
+        raise ValueError("Unexpected public release attachment list")
+    project = f"https://github.com/{repo}"
+    root = f"{project}/releases/download/{tag}/"
+    links = [f'{project}/tree/{info["sha"]}', f'{project}/archive/{info["sha"]}.zip',
+             f'{project}/blob/{info["sha"]}/LICENSE', *(root + name for name in info["assets"])]
+    if any(f"]({url})" not in body for url in links):
+        raise ValueError("Missing source, license or download link in public release")
+    runs = re.findall(r"\[构建记录\]\(" + re.escape(project) + r"/actions/runs/([0-9]+)\)", body)
+    if len(runs) != 1:
+        raise ValueError("Missing or ambiguous public build record")
+    same_run = run_url == f"{project}/actions/runs/{runs[0]}"
+    build_number = int(info["build_number"])
+    if not same_run:
+        # A second dispatch on a published version must verify the retained
+        # packages against the original build number, never republish them.
+        if info["prerelease"]:
+            raise ValueError("Published preview belongs to a different run")
+        original = api.request("GET", f"/actions/runs/{runs[0]}")
+        if original.get("head_sha") != info["sha"] or original.get("run_number", 0) < 1:
+            raise ValueError("Published build record has a different source")
+        build_number = original["run_number"]
+    checksum_name = info["assets"][-1]
+    checksums = public_asset(root + checksum_name, byte_limit=64 * 1024)
+    if same_run and checksums != checksums_path.read_bytes():
+        raise ValueError("Public checksums do not match the locally verified packages")
+    expected = {}
+    for line in checksums.decode("ascii").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
+        if not match or match[2] in expected:
+            raise ValueError("Invalid public checksum manifest")
+        expected[match[2]] = match[1]
+    if set(expected) != set(info["assets"][:-1]):
+        raise ValueError("Missing or unexpected checksum entries")
+    expected[checksum_name] = hashlib.sha256(checksums).hexdigest()
+    signing_name = info["asset_stem"] + "-android-signing.json"
+    for name, digest in expected.items():
+        asset = remote[name]
+        if (asset["state"] != "uploaded" or asset["size"] <= 0
+                or asset.get("digest") != "sha256:" + digest):
+            raise ValueError(f"Public attachment metadata mismatch: {name}")
+        if name == checksum_name:
+            continue
+        if name == signing_name:
+            data = public_asset(root + name, byte_limit=64 * 1024)
+            actual = hashlib.sha256(data).hexdigest()
+            signing = json.loads(data)
+        else:
+            actual = public_asset(root + name)
+        if actual != digest:
+            raise ValueError(f"Public download digest mismatch: {name}")
+        print(f"Verified public download: {name}")
+    records = {record["file"]: record for record in signing["packages"]}
+    if (signing["channel"] != info["update_channel"] or len(records) != len(ABIS)
+            or len(signing["packages"]) != len(records)):
+        raise ValueError("Unexpected public Android signing manifest")
+    certificates = set()
+    for abi, arch in ABIS.items():
+        name = f'{info["asset_stem"]}-android-{abi}.apk'
+        record = records.get(name, {})
+        if (record.get("applicationId") != APPLICATION_ID or record.get("arch") != arch
+                or record.get("platform") != "Android"
+                or record.get("version") != info["app_version"] or record.get("sha256") != expected[name]
+                or record.get("versionCode") != build_number + ABI_VERSION_OFFSETS[abi]
+                or not re.fullmatch(r"[0-9a-f]{64}", record.get("certificateSha256", ""))):
+            raise ValueError(f"Unexpected public Android signing record: {name}")
+        certificates.add(record["certificateSha256"])
+    if len(certificates) != 1:
+        raise ValueError("Android split APKs must share the same signing identity")
 
 
 def publish(api, info, directory, run_url):
@@ -277,17 +439,25 @@ def publish(api, info, directory, run_url):
             return True
         if (set(info["assets"]).issubset(existing_names) and not release.get("draft")
                 and run_url in body and info["sha"] in body):
-            for asset in old_assets:
-                if asset["name"] not in info["assets"]:
+            obsolete = [asset for asset in old_assets if asset["name"] not in info["assets"]]
+            if obsolete:
+                verify_preview_downloads(run_url, {p.name: file_digest(p) for p in paths})
+                if current_commit(api, info["tag"]) != info["sha"]:
+                    raise ValueError("Source advanced before preview cleanup")
+                for asset in obsolete:
                     api.request("DELETE", f'/releases/assets/{asset["id"]}')
             print("This build is already published.")
             return True
         if existing_names.intersection(info["assets"]):
             raise ValueError("Incomplete release with conflicting assets; inspect it before retrying")
+        uploaded_digests = {}
         for path in paths:
             upload = release["upload_url"].split("{", 1)[0]
             asset = api.request("POST", upload + "?" + urlencode({"name": path.name}), asset=path)
             uploaded.append(asset["id"])
+            uploaded_digests[path.name] = verify_upload(asset, path)
+        if info["tag"] == "pre" and not created and not release.get("draft"):
+            verify_preview_downloads(run_url, uploaded_digests)
         if current_commit(api, info["tag"]) != info["sha"]:
             raise ValueError("Source changed during upload; previous release retained")
     except Exception:
@@ -351,12 +521,12 @@ def main():
         packages = OUTPUT / "packages"
         with (packages / info["assets"][-1]).open("w") as checksums:
             for name in info["assets"][:-1]:
-                with (packages / name).open("rb") as asset:
-                    digest = hashlib.sha256()
-                    for chunk in iter(lambda: asset.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                checksums.write(f"{digest.hexdigest()}  {name}\n")
-        result = publish(GitHub(repo, os.environ["GH_TOKEN"]), info, packages, url)
+                checksums.write(f"{file_digest(packages / name)}  {name}\n")
+        api = GitHub(repo, os.environ["GH_TOKEN"])
+        verify_client_source(repo, info["sha"])
+        result = publish(api, info, packages, url)
+        if result:
+            verify_public(api, repo, info, url, packages / info["assets"][-1])
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                 summary.write(f'[Release](https://github.com/{repo}/releases/tag/{quote(info["tag"], safe="")})\n'

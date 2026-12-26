@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AirportPrice extends StatelessWidget {
   const AirportPrice({super.key, required this.value, this.fontSize = 26});

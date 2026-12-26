@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/catalog_filters.dart';
@@ -17,8 +16,10 @@ import 'package:huarunwin/ui/catalog_controls.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
 import 'package:huarunwin/ui/detail.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'material_tooltip.dart';
 import 'repository_test.dart' show HtmlAdapter;
 import 'site_widget_test.dart' show PublicPages;
 
@@ -592,7 +593,9 @@ void main() {
           await tester.tap(find.byTooltip('收起侧边栏'));
           await tester.pumpAndSettle();
         }
-        await tester.tap(iconOnly ? find.byTooltip('偏好设置') : find.text('偏好设置'));
+        await tester.tap(
+          iconOnly ? materialTooltip('偏好设置') : find.text('偏好设置'),
+        );
         await tester.pumpAndSettle();
         expect(find.text('外观'), findsOneWidget);
         await tester.tap(group);
@@ -653,13 +656,13 @@ void main() {
 
       final sidebar = find.byKey(const ValueKey('desktop-sidebar'));
       expect(tester.getSize(sidebar).width, 220);
-      expect(find.byTooltip('规则与配置'), findsNothing);
+      expect(materialTooltip('规则与配置'), findsNothing);
       await tester.tap(find.byTooltip('收起侧边栏'));
       await tester.pumpAndSettle();
       expect(tester.getSize(sidebar).width, 80);
       expect(find.byKey(const ValueKey('nav-type-rule-config')), findsNothing);
       expect(selected('nav-group-applications'), isTrue);
-      expect(find.byTooltip('发现'), findsOneWidget);
+      expect(materialTooltip('发现'), findsOneWidget);
       expect(controller.preferences.getBool('sidebarExpanded'), isFalse);
       expect(find.text('1 款应用'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
@@ -699,7 +702,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CompactNavigation), findsOneWidget);
       expect(find.byKey(const ValueKey('nav-type-rule-config')), findsNothing);
-      expect(find.byTooltip('应用类型：规则与配置'), findsOneWidget);
+      expect(materialTooltip('应用类型：规则与配置'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('catalog-type-menu')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('type-client')));

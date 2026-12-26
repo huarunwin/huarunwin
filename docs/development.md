@@ -2,17 +2,44 @@
 
 文中的命令和源码路径以仓库根目录为基准。
 
-版本固定在 `.fvmrc`，与参考项目 FlClash 的正式构建版本一致。
+版本固定在 `.fvmrc`，与[代理仪表盘方案](proxy-dashboard.md)选定的 FlClash 构建基准一致。Flutter 3.50.3 随附 Dart 3.14.3。Material 组件及本地化委托统一从 [material_ui](https://pub.dev/packages/material_ui) 导入。依赖源与 CI、锁文件保持一致。
 
 ```sh
-fvm use 3.47.6
+export PUB_HOSTED_URL=https://pub.flutter-io.cn
+fvm use 3.50.3
 fvm flutter pub get
 fvm flutter run -d macos
 fvm flutter build macos --release
 fvm flutter build ios --simulator --no-codesign
+```
+
+## Android
+
+先安装 Python 3.9 或更高版本、Rustup、Go 1.27.3、Android SDK 和 JDK。以下命令用于 macOS 构建主机，使用含 libclang 的完整 Xcode。Android 工具通过 `ANDROID_HOME` 定位，确保 `sdkmanager`、`rustup` 和 `go` 在 PATH 上。
+
+```sh
+sdkmanager --install 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+rustup toolchain install 1.100.0 --profile minimal --component rustfmt \
+  --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+python3 tool/build_proxy_android.py
 fvm flutter devices --machine | jq '.[] | select(.targetPlatform | startswith("android"))'
-fvm flutter run -d <Android设备ID>
+fvm flutter run -d "$ANDROID_SERIAL"
 fvm flutter build apk --debug
+```
+
+Android 使用 Gradle 9.8.0、AGP 9.4.1、内置 Kotlin、新版 DSL 和 Java/Kotlin 17 编译目标。Kotlin 插件版本声明为 2.4.20。编译及目标 API 均为 37，本地使用 SDK Platform 37.0 和 Build Tools 37.0.0。最低 API 24 和 NDK 28.2.13676358 跟随固定的 Flutter SDK。文件选择器升级到 `file_picker` 13，桌面目录选择使用 `pickDirectory` 返回的文件 URI，Android 仍使用原有系统目录选择和授权流程。
+
+Android 默认包含[代理仪表盘](proxy-dashboard.md)。首次构建会下载校验固定的 Concord 源码，按锁文件构建 Rust、Go 和 JNI。输出位于 `build/proxy/jniLibs/<ABI>/`。只调试某个架构时可用 `python3 tool/build_proxy_android.py --abi arm64-v8a`，搭配 `fvm flutter build apk --debug --target-platform android-arm64 --split-per-abi`。另两组分别为 `armeabi-v7a` 与 `android-arm`、`x86_64` 与 `android-x64`。缺少所选架构的任一库时 Gradle 会中止构建。完整 APK 和流水线需要三个架构。执行 `fvm flutter clean` 或更新内核、JNI、工具链后重新构建，可用 `--cache` 指定独立的原生构建缓存。再次运行会根据已校验的归档恢复缺失或不一致的内核源文件。不要在缓存目录手动修改源码。Rust、JNI 及 ARMv7 的 Go 链接步骤均要求与 16 KiB 内存页兼容。ARMv7 使用生成的 NDK 编译器包装脚本，链接参数在上游生成构建摘要前生效。
+
+同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。Prism UI 归档对应 `pubspec.lock` 的 Git 提交，Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
+
+单独验收原生内核时，在隔离的测试设备上安装 Debug 应用和同一次构建的 `:app:assembleDebugAndroidTest` 测试包，执行以下命令。用例使用独立临时目录、虚构分享链接以及回环 DNS 和 HTTP 服务，无需用户订阅或 VPN 授权。
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w \
+  -e class win.huarun.huarunwin.proxy.ProxyCoreTest \
+  win.huarun.huarunwin.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Android 正式渠道不能使用调试签名。复制 `android/key.properties.example` 为 `android/key.properties`，填写 Release 密钥路径、别名和密码，并把密钥文件保存在仓库之外；`key.properties` 与密钥文件已加入忽略规则。缺少有效配置时，本地 release 构建会明确失败。

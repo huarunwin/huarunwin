@@ -1,0 +1,96 @@
+华润赢代理仪表盘 · 2026-12-27
+
+FlClash 0.9.7 — GNU GPL version 3
+https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
+Copyright the FlClash contributors.
+Adapted lib/views/dashboard/widgets/status_backdrop.dart and current_outbound_toggle.dart
+for the host theme, input, icons and reduced motion. Layout and card controls follow
+lib/views/dashboard/layout.dart and lib/views/dashboard/widgets/.
+Adapted grid.dart, layout.dart, dashboard.dart, style.dart, widgets/traffic.dart
+and widgets/outbound_mode.dart on 2026-12-27 for responsive flow, table sizing,
+traffic and mode controls with the host's navigation and accessibility settings.
+Adapted flow.dart, flow_layout.dart, edit.dart, grid.dart, style.dart,
+status_settings.dart and slot_sheet.dart on 2026-12-27. The in-place editor
+uses the host's card registry, layout preferences, accessibility actions and
+Material controls. It supports content-sized rows and four draggable slots.
+Adapted widgets/profiles.dart, profile_detail.dart, proxy_groups.dart and
+current_outbound.dart on 2026-12-27 for quick updates, local statistics,
+profile details, group monograms and style previews without remote icons.
+Adapted widgets/service_status.dart, service_status_sheet.dart, intranet_ip.dart
+and connections_table.dart on 2026-12-27. Uses local service order and selection,
+explicit individual and batch checks, address copy and live connection totals.
+Adapted widgets/usage_today.dart on 2026-12-27 for local rolling seven-day
+byte totals, calendar-day selection and recording controls without destination history.
+Android native build options adapted from android/core/build.gradle.kts for Python and CI.
+Android uses android/core/jni and android/core/src/main/java/com/follow/clash/core/
+(CoreClient.kt, Engine.kt, NativeCore.kt, mobile/Mobile.kt) with the
+original JNI class names. The host handles configuration, VPN consent, notifications
+and the service lifecycle. This application is maintained separately by 华润赢.
+NetworkObserver.kt, service/VpnService.kt, models/TunAddresses.kt and core/Core.kt
+informed the Android DNS observer, VPN callbacks and socket ownership lookup.
+Adapted on 2026-12-27 for the host process and IPv4 tunnel.
+
+Concord — GPL-3.0-or-later
+https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400
+Copyright the Concord contributors. Android builds link the native core.
+https://github.com/concord-net/concord/blob/75f4014f32e149732979cf167485820199263400/THIRD_PARTY_NOTICES.md
+
+Prism UI — GNU GPL version 3
+https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f
+Used as a pinned dependency without source changes.
+prism_ui contains code adapted from these projects, each under its own license as stated in the file headers:
+
+- lib/hct/: material_color_utilities, Copyright 2021 Google LLC, Apache License 2.0
+- lib/shapes/: material_new_shapes, Copyright (c) 2025 Agbama Gifted, MIT License
+- lib/sliver_list/: super_sliver_list, Copyright (c) 2024 Matej Knopp, Superlist and the contributors, MIT License
+- lib/navigator_resizable.dart: navigator_resizable, Copyright (c) 2024 Daichi Fujita, MIT License
+- shaders/ink_sparkle.frag: Flutter, Copyright 2013 The Flutter Authors, BSD 3-Clause License
+
+MIT License
+
+Copyright (c) 2025 Agbama Gifted
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+shaders/ink_sparkle.frag — Copyright 2013 The Flutter Authors
+Copyright 2014 The Flutter Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+    * Neither the name of Google Inc. nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
