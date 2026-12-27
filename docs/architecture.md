@@ -57,6 +57,7 @@
 | `lib/ui/site_page.dart`、`lib/ui/site_reader.dart` | 栏目导航、原生列表／筛选、跨页加载与阅读组件 |
 | `lib/ui/reading_catalog.dart` | 动态、人物、文章、内核和协议的响应式目录、分类筛选及内容卡片 |
 | `lib/ui/web_page.dart`、`lib/ui/corrections_page.dart` | 共用应用内 WebView、返回、刷新及失败重试；纠错入口单独保留固定地址与主题同步 |
+| `lib/ui/web_form_autofill.dart` | Android 顶层 HTTPS 页面加载完成后及动态表单获得焦点时，按字段类型、名称和登录标识补充缺失的 `username`、`current-password`。跳过跨源提交、已关闭自动填充、多个密码框及可识别的注册、改密等表单。脚本不读取输入值，不向 Dart 回传表单。由 WebView 处理自动填充会话与提交，保存提示由系统服务决定 |
 | `lib/ui/service_catalog.dart` | 机场与 VPS 共用的目录布局、桌面菜单、窄屏浮动筛选、自定义金额确认及套餐卡片；两个栏目分别由 `airport_catalog.dart`、`vps_catalog.dart` 进入 |
 | `lib/ui/service_detail_components.dart` | VPS 与机场详情的响应式顶部、单个购买按钮、介绍及原始报价分区 |
 | `macos/Runner/AppDelegate.swift` | MethodChannel、普通权限执行、按需授权 |

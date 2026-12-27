@@ -13,6 +13,7 @@ import 'mac_window.dart';
 import 'page_components.dart';
 import 'share_link_button.dart';
 import 'theme.dart';
+import 'web_form_autofill.dart';
 
 class WebPage extends StatefulWidget {
   const WebPage({
@@ -31,6 +32,7 @@ class WebPage extends StatefulWidget {
 }
 
 class _WebPageState extends State<WebPage> {
+  static const _webLinks = MethodChannel('win.huarun/web_links');
   final scroll = ScrollController();
   WebViewController? controller;
   windows.WebviewController? windowsController;
@@ -40,6 +42,9 @@ class _WebPageState extends State<WebPage> {
   String? pageTitle;
   int titleRequest = 0;
   bool loading = true;
+  bool _handlingBack = false;
+  bool _canGoBack = false;
+  int _historyRequest = 0;
   String? error;
   double webScrollY = 0;
   Completer<void>? reloadFinished;
@@ -61,6 +66,13 @@ class _WebPageState extends State<WebPage> {
   void initState() {
     super.initState();
     _initialize();
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    unawaited(_refreshHistory());
+    if (!loading) unawaited(_prepareLoginForm());
   }
 
   @override
@@ -152,9 +164,11 @@ class _WebPageState extends State<WebPage> {
           onPageFinished: (_) {
             if (!mounted) return;
             setState(() => loading = false);
+            unawaited(_refreshHistory());
             unawaited(_readPageTitle(web));
             _finishReload();
             _applyAppearance();
+            unawaited(_prepareLoginForm());
             if (defaultTargetPlatform == TargetPlatform.macOS) {
               _observeMacScroll(web);
             }
@@ -168,13 +182,7 @@ class _WebPageState extends State<WebPage> {
               _failed();
             }
           },
-          onNavigationRequest: (request) {
-            final uri = Uri.tryParse(request.url);
-            if (uri != null && const ['https', 'http'].contains(uri.scheme)) {
-              return NavigationDecision.navigate;
-            }
-            return NavigationDecision.prevent;
-          },
+          onNavigationRequest: _navigate,
         ),
       );
       await web.setBackgroundColor(webBackground);
@@ -187,6 +195,54 @@ class _WebPageState extends State<WebPage> {
     } catch (_) {
       _failed();
     }
+  }
+
+  Future<void> _prepareLoginForm() async {
+    final web = controller;
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        web == null ||
+        pageUri.scheme != 'https' ||
+        error != null) {
+      return;
+    }
+    try {
+      await web.runJavaScript(androidLoginHints);
+    } catch (_) {
+      // Optional hints must never interrupt navigation or manual sign-in.
+    }
+  }
+
+  Future<NavigationDecision> _navigate(NavigationRequest request) async {
+    final scheme = Uri.tryParse(request.url)?.scheme;
+    if (scheme == 'https' || scheme == 'http') {
+      return NavigationDecision.navigate;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return NavigationDecision.prevent;
+    }
+    // The WebView owns document URLs. Android resolves application links.
+    if (const {'', 'about', 'blob', 'data', 'javascript'}.contains(scheme)) {
+      return NavigationDecision.navigate;
+    }
+    if (!mounted ||
+        !request.isMainFrame ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return NavigationDecision.prevent;
+    }
+    try {
+      if (await _webLinks.invokeMethod<bool>('open', request.url) == true) {
+        return NavigationDecision.prevent;
+      }
+    } on PlatformException {
+      // Keep the current document available when Android cannot open the link.
+    } on MissingPluginException {
+      // An older debug build may still be running after a hot reload.
+    }
+    if (mounted && ModalRoute.isCurrentOf(context) == true) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('无法打开链接，请检查是否已安装对应应用。')));
+    }
+    return NavigationDecision.prevent;
   }
 
   Future<void> _disposeWindowsWebView() async {
@@ -288,6 +344,8 @@ class _WebPageState extends State<WebPage> {
   }
 
   void _updatePageUri(String? url) {
+    // Same-document navigation can change history without changing the URL.
+    unawaited(_refreshHistory());
     final uri = Uri.tryParse(url ?? '');
     if (!mounted ||
         uri == null ||
@@ -357,6 +415,7 @@ class _WebPageState extends State<WebPage> {
 
   void _failed([String? message]) {
     if (!mounted) return;
+    unawaited(_refreshHistory());
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
       pageTitle = null;
@@ -408,8 +467,68 @@ class _WebPageState extends State<WebPage> {
     }
   }
 
+  Future<void> _refreshHistory() async {
+    final web = controller;
+    if (!mounted ||
+        web == null ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    final request = ++_historyRequest;
+    bool canGoBack;
+    try {
+      canGoBack = await web.canGoBack();
+    } catch (_) {
+      return;
+    }
+    if (mounted &&
+        controller == web &&
+        request == _historyRequest &&
+        canGoBack != _canGoBack) {
+      setState(() => _canGoBack = canGoBack);
+    }
+  }
+
+  void _close() {
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
+  }
+
+  Future<void> _backInWebView(WebViewController web) async {
+    if (!mounted || _handlingBack) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    _handlingBack = true;
+    try {
+      if (await web.canGoBack()) {
+        if (mounted && route.isCurrent && controller == web) {
+          await web.goBack();
+        }
+        return;
+      }
+    } catch (_) {
+      // A failed platform call must not trap the user on this route.
+    } finally {
+      _handlingBack = false;
+    }
+    if (controller == web) _close();
+  }
+
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
+  Widget build(BuildContext context) {
+    final web = controller;
+    if (defaultTargetPlatform != TargetPlatform.android) return _page();
+    return PopScope<void>(
+      canPop: web == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && web != null) unawaited(_backInWebView(web));
+      },
+      child: _page(),
+    );
+  }
+
+  Widget _page() => CallbackShortcuts(
     bindings: {
       const SingleActivator(LogicalKeyboardKey.escape): _back,
       if (hasMacWindowControls)
@@ -441,6 +560,7 @@ class _WebPageState extends State<WebPage> {
                     child: PageHeader(
                       title: _displayTitle,
                       showBackButton: true,
+                      onClose: _canGoBack ? _close : null,
                       actions: [
                         ShareLinkButton(
                           url: pageUri.toString(),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -12,7 +13,10 @@ import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/components.dart';
 import 'package:huarunwin/ui/corrections_page.dart';
 import 'package:huarunwin/ui/settings.dart';
+import 'package:huarunwin/ui/share_link_button.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:huarunwin/ui/web_form_autofill.dart';
+import 'package:huarunwin/ui/web_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -52,6 +56,19 @@ class FakeController extends PlatformWebViewController {
   JavaScriptChannelParams? channel;
   final scripts = <String>[];
   int reloads = 0;
+  final history = <Uri>[];
+  Completer<bool>? pendingBack;
+
+  @override
+  Future<bool> canGoBack() =>
+      pendingBack?.future ?? Future.value(history.isNotEmpty);
+
+  @override
+  Future<void> goBack() async {
+    final url = history.removeLast().toString();
+    navigation.started(url);
+    navigation.finished(url);
+  }
 
   @override
   Future<String?> getTitle() async => null;
@@ -250,6 +267,178 @@ void main() {
     expect(find.text('反馈'), findsOneWidget);
   });
 
+  testWidgets(
+    'Android system and header back exhaust web history before closing',
+    (tester) async {
+      const first = 'https://example.org/plans?source=app#annual';
+      const second = 'https://example.org/order';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => openLink(context, first, inApp: true),
+                child: const Text('购买'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('购买'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('关闭'), findsNothing);
+      web.controller.history.addAll([Uri.parse(first), Uri.parse(second)]);
+      const third = 'https://example.org/payment';
+      web.navigation.started(third);
+      web.navigation.finished(third);
+      await tester.pumpAndSettle();
+      String sharedUrl() =>
+          tester.widget<ShareLinkButton>(find.byType(ShareLinkButton)).url;
+      expect(sharedUrl(), third);
+      expect(find.byTooltip('关闭'), findsOneWidget);
+
+      final pending = web.controller.pendingBack = Completer<bool>();
+      await tester.binding.handlePopRoute();
+      await tester.binding.handlePopRoute();
+      web.controller.pendingBack = null;
+      pending.complete(true);
+      await tester.pumpAndSettle();
+      expect(sharedUrl(), second);
+      expect(find.byTooltip('关闭'), findsOneWidget);
+
+      final back = MaterialLocalizations.of(
+        tester.element(find.byType(WebViewWidget)),
+      ).backButtonTooltip;
+      await tester.tap(find.byTooltip(back));
+      await tester.pumpAndSettle();
+      expect(sharedUrl(), first);
+      expect(find.byTooltip('关闭'), findsNothing);
+      expect(web.controller.requests, [Uri.parse(first)]);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(WebViewWidget), findsNothing);
+      expect(find.text('购买'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Android close exits the WebView even with same-document history',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  openLink(context, CorrectionsPage.uri.toString()),
+              child: const Text('反馈入口'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('反馈入口'));
+      await tester.pumpAndSettle();
+      web.controller.history.add(correctionUri);
+      web.navigation.urlChange(UrlChange(url: '$correctionUri#details'));
+      await tester.pumpAndSettle();
+      final back = MaterialLocalizations.of(
+        tester.element(find.byType(WebViewWidget)),
+      ).backButtonTooltip;
+      final close = find.byTooltip('关闭');
+      expect(
+        tester.getCenter(close).dx,
+        greaterThan(tester.getCenter(find.byTooltip(back)).dx),
+      );
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(find.byType(WebViewWidget), findsNothing);
+      expect(find.text('反馈入口'), findsOneWidget);
+      expect(web.controller.history, [correctionUri]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('Android offers login hints only on successful HTTPS documents', (
+    tester,
+  ) async {
+    const login = 'https://example.org/login';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WebPage(uri: Uri.parse(login), title: '访问网站'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(web.controller.scripts, [androidLoginHints]);
+    expect(web.controller.channel, isNull);
+    const insecure = 'http://example.org/login';
+    web.navigation.started(insecure);
+    web.navigation.finished(insecure);
+    web.navigation.started(login);
+    web.navigation.resourceError(
+      const WebResourceError(
+        errorCode: -1,
+        description: 'offline',
+        isForMainFrame: true,
+      ),
+    );
+    web.navigation.finished(login);
+    await tester.pumpAndSettle();
+    expect(web.controller.scripts, [androidLoginHints]);
+    web.navigation.started(login);
+    web.navigation.finished(login);
+    await tester.pumpAndSettle();
+    expect(web.controller.scripts, [androidLoginHints, androidLoginHints]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets(
+    'Android hands app links to the system and keeps the web page available',
+    (tester) async {
+      const channel = MethodChannel('win.huarun/web_links');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final opened = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'open');
+        opened.add(call.arguments as String);
+        return call.arguments != 'unregistered:example';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: CorrectionsPage()));
+      await tester.pumpAndSettle();
+
+      FutureOr<NavigationDecision> navigate(String url) => web.navigation
+          .request(NavigationRequest(url: url, isMainFrame: true));
+      for (final url in [
+        'https://t.me/example_bot',
+        'http://example.org',
+        'about:blank',
+      ]) {
+        expect(await navigate(url), NavigationDecision.navigate);
+      }
+      expect(opened, isEmpty);
+      const links = [
+        'tg:resolve?domain=example_bot&start=a%2Bb%3D',
+        'custom-app://open/item?key=a%26b#detail',
+        'intent://item#Intent;scheme=example;package=org.example.app;end',
+        'tel:123',
+        'unregistered:example',
+      ];
+      for (final link in links) {
+        expect(await navigate(link), NavigationDecision.prevent);
+      }
+      await tester.pumpAndSettle();
+      expect(opened, links);
+      expect(find.text('无法打开链接，请检查是否已安装对应应用。'), findsOneWidget);
+      expect(web.controller.requests, [correctionUri]);
+      expect(find.byType(WebViewWidget), findsOneWidget);
+      expect(
+        tester.widget<ShareLinkButton>(find.byType(ShareLinkButton)).url,
+        correctionUri.toString(),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('reader menu uses the same in-app correction page', (
     tester,
   ) async {
@@ -279,6 +468,7 @@ void main() {
       expect(find.byType(WebViewWidget), findsOneWidget);
       expect(find.text('无法打开反馈页面'), findsNothing);
       expect(web.controller.requests, [correctionUri]);
+      expect(web.controller.scripts, isNot(contains(androidLoginHints)));
       expect(
         web.controller.scripts.singleWhere(
           (script) => script.contains("addEventListener('scroll'"),

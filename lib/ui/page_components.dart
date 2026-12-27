@@ -111,6 +111,7 @@ class PageHeader extends StatelessWidget {
     this.actions = const [],
     this.showBackButton = false,
     this.onBack,
+    this.onClose,
     this.titleStyle,
   });
 
@@ -118,6 +119,7 @@ class PageHeader extends StatelessWidget {
   final List<Widget> actions;
   final bool showBackButton;
   final VoidCallback? onBack;
+  final VoidCallback? onClose;
   final TextStyle? titleStyle;
 
   @override
@@ -138,17 +140,26 @@ class PageHeader extends StatelessWidget {
             children: [
               if (onBack != null ||
                   (showBackButton && Navigator.canPop(context))) ...[
-                PageBarButton(
-                  child: IconButton(
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    onPressed: onBack ?? () => Navigator.of(context).maybePop(),
-                    icon: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_right_rounded
-                          : Icons.chevron_left_rounded,
+                PageBarActions(
+                  actions: [
+                    IconButton(
+                      tooltip: MaterialLocalizations.of(context)
+                          .backButtonTooltip,
+                      onPressed:
+                          onBack ?? () => Navigator.of(context).maybePop(),
+                      icon: Icon(
+                        Directionality.of(context) == TextDirection.rtl
+                            ? Icons.chevron_right_rounded
+                            : Icons.chevron_left_rounded,
+                      ),
                     ),
-                  ),
+                    if (onClose != null)
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: onClose,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                  ],
                 ),
                 const SizedBox(width: 8),
               ],
