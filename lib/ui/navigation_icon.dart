@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-enum _NavigationSymbol { discovery, library, cloud, airplane, settings }
+enum _NavigationSymbol { discovery, library, cloud, airplane, cat, settings }
 
 class NavigationIcon extends StatelessWidget {
   const NavigationIcon.discovery({super.key})
@@ -10,6 +10,7 @@ class NavigationIcon extends StatelessWidget {
   const NavigationIcon.cloud({super.key}) : _symbol = _NavigationSymbol.cloud;
   const NavigationIcon.airplane({super.key})
     : _symbol = _NavigationSymbol.airplane;
+  const NavigationIcon.cat({super.key}) : _symbol = _NavigationSymbol.cat;
   const NavigationIcon.settings({super.key})
     : _symbol = _NavigationSymbol.settings;
 
@@ -95,6 +96,50 @@ class _NavigationIconPainter extends CustomPainter {
             ..lineTo(10.3, 9.2)
             ..close(),
           paint,
+        );
+      case _NavigationSymbol.cat:
+        // Balance the body against the curled tail.
+        canvas.translate(-.65, 0);
+        final cat = Path()
+          ..fillType = PathFillType.evenOdd
+          ..moveTo(5.7, 19.65)
+          ..quadraticBezierTo(6.1, 12.9, 7.95, 3.8)
+          ..cubicTo(8.14, 2.74, 8.91, 2.63, 9.56, 3.46)
+          ..lineTo(11.62, 6.14)
+          ..quadraticBezierTo(14, 5.66, 16.38, 6.14)
+          ..lineTo(18.44, 3.46)
+          ..cubicTo(19.09, 2.63, 19.86, 2.74, 20.05, 3.8)
+          ..quadraticBezierTo(21.9, 12.9, 22.3, 19.65)
+          ..quadraticBezierTo(22.36, 20.87, 21.03, 21)
+          ..quadraticBezierTo(14, 21.63, 6.97, 21)
+          ..quadraticBezierTo(5.64, 20.87, 5.7, 19.65)
+          ..close()
+          ..addOval(
+            Rect.fromCircle(center: const Offset(10.65, 10.83), radius: 1.27),
+          )
+          ..addOval(
+            Rect.fromCircle(center: const Offset(17.35, 10.83), radius: 1.27),
+          )
+          ..moveTo(11.95, 13.84)
+          ..quadraticBezierTo(11.69, 13.35, 12.17, 13.08)
+          ..quadraticBezierTo(12.54, 12.89, 12.9, 13.22)
+          ..quadraticBezierTo(13.21, 13.55, 13.63, 13.09)
+          ..quadraticBezierTo(14, 12.68, 14.37, 13.09)
+          ..quadraticBezierTo(14.79, 13.55, 15.1, 13.22)
+          ..quadraticBezierTo(15.46, 12.89, 15.83, 13.08)
+          ..quadraticBezierTo(16.31, 13.35, 16.05, 13.84)
+          ..quadraticBezierTo(15.35, 14.86, 14, 14.23)
+          ..quadraticBezierTo(12.65, 14.86, 11.95, 13.84)
+          ..close();
+        canvas.drawPath(cat, paint);
+        canvas.drawPath(
+          Path()
+            ..moveTo(7.4, 20.05)
+            ..cubicTo(1.25, 20.05, 1.55, 14.35, 4.05, 13.5),
+          paint
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.85
+            ..strokeCap = StrokeCap.round,
         );
       case _NavigationSymbol.settings:
         paint

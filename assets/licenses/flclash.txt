@@ -4,14 +4,27 @@ FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
 Embedded adaptation, 2026-12-27, GPL-3.0-only
-https://github.com/huarunwin/FlClash/tree/183bb97299f6b938c5ff29c9166ee8199b7c0fdf
+https://github.com/huarunwin/FlClash/tree/03456a99b5358d0a6ea6aadf23623c433ad6d295
 Android embeds the FlClash dashboard, tools, storage, subscription management,
 network configuration, usage analysis and backup UI. Changes cover embedded
 startup, routing, preferences and file isolation, Android entry points and
 notifications, package assets and native build hooks. The host owns app updates.
 The embedded dashboard opens without the standalone disclaimer or its
 retyping prompt. Profiles, tools and edit actions stay visible in the header.
-Concord and Prism UI are pinned without modifications.
+Host navigation is confined to the first route. The embedded scanner stops
+when hidden, and pending warnings and errors resume on return.
+Concord and Prism UI source revisions are pinned without code modifications.
+The module can reopen in the host process and reads its version from its
+packaged manifest. Its theme follows the host by default with an opt-out.
+Standalone navigation and minimize settings are hidden in embedded mode.
+The recent tasks setting explains its effect on the entire host app.
+Startup recovery is scoped to the embedded module. Its HTTP clients load
+additional trust roots without changing the host’s default trust settings.
+The Android build supplies the same Mozilla CA extract as the FlClash workflow.
+Mozilla CA Certificate Store (MPL-2.0)
+https://curl.se/ca/cacert-2026-09-25.pem
+https://www.mozilla.org/MPL/2.0/
+The unmodified certificate bundle is included in assets/proxy/ca-certificates.crt.
 Android native build options adapted from android/core/build.gradle.kts for Python and CI.
 Android uses android/core/jni and the original JNI class names.
 This application is maintained separately by 华润赢.

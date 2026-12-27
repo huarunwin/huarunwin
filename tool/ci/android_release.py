@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 APPLICATION_ID = "win.huarun.huarunwin"
 ABIS = {"armeabi-v7a": "armv7", "arm64-v8a": "arm64", "x86_64": "x64"}
 ELF_TYPES = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86_64": (2, 62)}
+VERSION_ASSET = "third_party/FlClash/pubspec.yaml"
+CA_ASSET = "assets/proxy/ca-certificates.crt"
 PROXY_LIBRARIES = ("libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so", "libsqlite3.so")
 # Flutter 3.50.3 split APK codes: ABI_VERSION * 1000 + build number.
 # Recheck the pinned Flutter Gradle plugin when upgrading .fvmrc.
@@ -89,8 +91,12 @@ def verify_release_libraries(apk: Path, abi: str) -> None:
                 shutil.copyfileobj(source, target)
             headers = subprocess.check_output([reader, "-lW", library], text=True)
             loads = [line.split() for line in headers.splitlines() if line.strip().startswith("LOAD ")]
-            if not loads or any(int(row[-1], 16) < 16384 for row in loads):
-                raise ValueError(f"APK library does not support 16 KiB pages: {entry.filename}")
+            # Android's 16 KiB page targets are 64-bit. Keep the stricter
+            # build requirement for our Concord and JNI libraries on every ABI.
+            core = Path(entry.filename).name in {"libconcord.so", "libconcord_tsnet.so", "libcore_jni.so"}
+            minimum = 4096 if abi == "armeabi-v7a" and not core else 16384
+            if not loads or any(int(row[-1], 16) < minimum for row in loads):
+                raise ValueError(f"APK library does not support {minimum // 1024} KiB pages: {entry.filename}")
 
 
 def verify_payload(apk: Path, abi: str, manifest: str) -> None:
@@ -111,7 +117,12 @@ def verify_payload(apk: Path, abi: str, manifest: str) -> None:
             if (len(header) < 20 or header[:4] != b"\x7fELF" or header[5] != 1 or
                     (header[4], int.from_bytes(header[18:20], "little")) != ELF_TYPES[abi]):
                 raise ValueError(f"Wrong ELF architecture: {path}")
-        for name in OFFLINE_DOCUMENTS:
+        bundle = (ROOT / CA_ASSET).read_bytes()
+        asset = "assets/flutter_assets/" + CA_ASSET
+        if (not bundle or names.count(asset) != 1 or archive.read(asset) != bundle
+                or bundle not in archive.read(f"lib/{abi}/libconcord.so")):
+            raise ValueError("Missing or stale CA bundle in Flutter or Concord")
+        for name in (*OFFLINE_DOCUMENTS, VERSION_ASSET):
             path = "assets/flutter_assets/" + name
             if names.count(path) != 1 or archive.read(path) != (ROOT / name).read_bytes():
                 raise ValueError(f"Missing or stale offline document: {name}")

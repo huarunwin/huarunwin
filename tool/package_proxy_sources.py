@@ -16,7 +16,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from build_proxy_android import OUTPUT, REV, ROOT, RUST, TARGETS, digest, download_verified, sources
+from build_proxy_android import CA_BUNDLE, OUTPUT, REV, ROOT, RUST, TARGETS, digest, download_verified, sources
 
 PRISM = "c661c8040033daac613f12e8bedae0f4d061e69f"
 PRISM_SHA = "a9ddcdf48f9de00bb2d28a430fa80e2b4d3b464745e31ab553448e39160c82bd"
@@ -100,6 +100,7 @@ def package(cache: Path, output: Path):
         raise ValueError("Concord source and bundled notices differ")
     files = {
         fork.name: fork,
+        CA_BUNDLE.relative_to(ROOT).as_posix(): CA_BUNDLE,
         f"concord-{REV}.tar.gz": cache / f"concord-{REV}.tar.gz",
         f"prism_ui-{PRISM}.tar.gz": download_verified(
             cache / f"prism_ui-{PRISM}.tar.gz",

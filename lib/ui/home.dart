@@ -7,7 +7,7 @@ import '../data/models.dart';
 import '../data/catalog_filters.dart';
 import '../data/site_parser.dart';
 import '../integrations/flclash/proxy_tab.dart'
-    show ProxyDashboard, resumeProxy;
+    show ProxyDashboard, ProxyViewport, resumeProxy;
 import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/download_platform.dart';
@@ -47,6 +47,7 @@ class HomePage extends StatefulWidget {
 enum _Section { discover, library, vps, airport, proxy, settings, other }
 
 class _HomePageState extends State<HomePage> {
+  static const _proxyLabel = '翻墙';
   _Section section = _Section.discover;
   _Section _beforeLibrary = _Section.discover;
   bool _proxyVisited = false;
@@ -55,6 +56,7 @@ class _HomePageState extends State<HomePage> {
       defaultTargetPlatform != TargetPlatform.iOS;
   bool get _proxyConnected =>
       _hasProxy && widget.proxyDashboard?.connected?.value == true;
+  String? get _proxyStatus => _proxyConnected ? '已连接' : null;
   String sitePath = '/vps';
   String query = '', source = '全部';
   String core = '全部', price = '全部';
@@ -212,39 +214,57 @@ class _HomePageState extends State<HomePage> {
           !desktop &&
           !standaloneLibrary &&
           MediaQuery.viewInsetsOf(context).bottom == 0;
+      final proxyActive = section == _Section.proxy;
+      final host = Scaffold(
+        extendBody: floatingDock,
+        body: PageBottomInset(
+          inset: floatingDock ? CompactNavigation.insetOf(context) : 0,
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: hasMacWindowControls && desktop,
+            removeBottom: floatingDock,
+            child: PageSafeArea(
+              bottom: !floatingDock,
+              child: Row(
+                children: [
+                  if (desktop) _sidebar(context),
+                  Expanded(
+                    child: Builder(
+                      builder: (context) => _contentPages(
+                        context,
+                        desktop,
+                        mobileTabs: mobileTabs,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        bottomNavigationBar: floatingDock ? _navigation(mobileTabs) : null,
+      );
       return PopScope(
         canPop: !standaloneLibrary,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && standaloneLibrary) _leaveLibrary();
         },
-        child: Scaffold(
-          extendBody: floatingDock,
-          body: PageBottomInset(
-            inset: floatingDock ? CompactNavigation.insetOf(context) : 0,
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: hasMacWindowControls && desktop,
-              removeBottom: floatingDock,
-              child: PageSafeArea(
-                bottom: !floatingDock,
-                child: Row(
-                  children: [
-                    if (desktop) _sidebar(context),
-                    Expanded(
-                      child: Builder(
-                        builder: (context) => _contentPages(
-                          context,
-                          desktop,
-                          mobileTabs: mobileTabs,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+        child: IndexedStack(
+          sizing: StackFit.expand,
+          index: proxyActive ? 1 : 0,
+          children: [
+            TickerMode(
+              enabled: !proxyActive,
+              child: ExcludeFocus(excluding: proxyActive, child: host),
             ),
-          ),
-          bottomNavigationBar: floatingDock ? _navigation(mobileTabs) : null,
+            if (_proxyVisited)
+              ProxyViewport(
+                active: proxyActive,
+                sidebar: desktop ? _sidebar(context) : null,
+                dock: floatingDock ? _navigation(mobileTabs) : null,
+                child: widget.proxyDashboard!.page,
+              ),
+          ],
         ),
       );
     },
@@ -269,14 +289,9 @@ class _HomePageState extends State<HomePage> {
       },
       if (_hasProxy)
         _Section.proxy: NavigationDestination(
-          icon: Badge(
-            isLabelVisible: _proxyConnected,
-            backgroundColor: Colors.green,
-            smallSize: 8,
-            child: const Icon(Icons.shield_rounded),
-          ),
-          label: '代理',
-          tooltip: _proxyConnected ? '已连接' : null,
+          icon: _proxyIcon(),
+          label: _proxyLabel,
+          tooltip: _proxyStatus,
         ),
       _Section.settings: const NavigationDestination(
         icon: NavigationIcon.settings(),
@@ -301,10 +316,9 @@ class _HomePageState extends State<HomePage> {
     required bool mobileTabs,
   }) {
     final libraryIndex = _mobilePaths.length;
-    final proxyIndex = libraryIndex + 1;
-    final secondaryIndex = proxyIndex + 1;
+    final secondaryIndex = libraryIndex + 1;
     final activeIndex = switch (section) {
-      _Section.proxy => proxyIndex,
+      _Section.proxy => null,
       _Section.library => libraryIndex,
       _ when _isMobileContent => _mobileTab,
       _ => secondaryIndex,
@@ -332,10 +346,6 @@ class _HomePageState extends State<HomePage> {
                             initialSection: _librarySection,
                             selectionRevision: _librarySelectionRevision,
                           )
-                        : const SizedBox.shrink(),
-                  _ when index == proxyIndex =>
-                    _proxyVisited
-                        ? widget.proxyDashboard!.page
                         : const SizedBox.shrink(),
                   _ when index == secondaryIndex => _secondaryPage(),
                   _ when !_visitedMobileTabs.contains(index) =>
@@ -448,6 +458,19 @@ class _HomePageState extends State<HomePage> {
   int get _activeDownloads =>
       widget.downloads.tasks.where((task) => task.busy).length;
 
+  Widget _proxyIcon() => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      const NavigationIcon.cat(key: ValueKey('nav-proxy-cat')),
+      if (_proxyConnected)
+        const Positioned(
+          right: -4,
+          top: -2,
+          child: Badge(backgroundColor: Colors.green, smallSize: 8),
+        ),
+    ],
+  );
+
   Widget _libraryIcon() => Badge.count(
     count: _activeDownloads,
     isLabelVisible: _activeDownloads > 0,
@@ -496,7 +519,7 @@ class _HomePageState extends State<HomePage> {
         children: [
           _nav(
             '全部',
-            Icons.apps_rounded,
+            const Icon(Icons.apps_rounded),
             section == _Section.discover && applicationType == null,
             () => _selectApplicationType(null),
             key: const ValueKey('nav-applications'),
@@ -505,14 +528,14 @@ class _HomePageState extends State<HomePage> {
           for (final type in ApplicationType.values)
             _nav(
               type.label,
-              switch (type) {
+              Icon(switch (type) {
                 ApplicationType.client => Icons.devices_rounded,
                 ApplicationType.server => Icons.dns_outlined,
                 ApplicationType.subscriptionTool =>
                   Icons.subscriptions_outlined,
                 ApplicationType.ruleConfig => Icons.rule_rounded,
                 ApplicationType.other => Icons.extension_outlined,
-              },
+              }),
               section == _Section.discover && applicationType == type,
               () => _selectApplicationType(type),
               key: ValueKey('nav-type-${type.value}'),
@@ -523,7 +546,7 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 12),
       _nav(
         '应用库',
-        Icons.inventory_2_outlined,
+        const Icon(Icons.inventory_2_outlined),
         section == _Section.library,
         _selectLibrary,
         key: const ValueKey('nav-library'),
@@ -533,24 +556,24 @@ class _HomePageState extends State<HomePage> {
       _siteNav('/jichang'),
       if (_hasProxy)
         _nav(
-          '代理',
-          Icons.shield_rounded,
+          _proxyLabel,
+          _proxyIcon(),
           section == _Section.proxy,
           () => _selectTab(_Section.proxy),
           key: const ValueKey('nav-proxy'),
-          status: _proxyConnected ? '已连接' : null,
+          status: _proxyStatus,
         ),
     ],
     footer: [
       _nav(
         '偏好设置',
-        Icons.tune_rounded,
+        const Icon(Icons.tune_rounded),
         section == _Section.settings,
         () => _selectTab(_Section.settings),
       ),
       _nav(
         '访问 huarun.win',
-        Icons.north_east_rounded,
+        const Icon(Icons.north_east_rounded),
         false,
         () => openLink(context, 'https://huarun.win/'),
       ),
@@ -559,7 +582,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _siteNav(String path, {bool nested = false}) => _nav(
     SiteRoutes.sections[path]!,
-    siteIcon(path),
+    Icon(siteIcon(path)),
     section == _siteSection(path) && sitePath == path,
     () => _selectSitePath(path),
     key: ValueKey('nav-site-$path'),
@@ -580,7 +603,7 @@ class _HomePageState extends State<HomePage> {
       children: [
         _nav(
           title,
-          icon,
+          Icon(icon),
           active && !expanded,
           () {
             setState(() {
@@ -609,7 +632,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _nav(
     String title,
-    IconData icon,
+    Widget icon,
     bool selected,
     VoidCallback tap, {
     Key? key,
@@ -631,7 +654,6 @@ class _HomePageState extends State<HomePage> {
       onTap: tap,
       nested: nested,
       count: count,
-      showStatus: status != null,
     ),
   );
 

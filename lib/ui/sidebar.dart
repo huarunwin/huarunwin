@@ -258,14 +258,12 @@ class SidebarItem extends StatefulWidget {
     required this.onTap,
     this.nested = false,
     this.count = 0,
-    this.showStatus = false,
   });
 
   final String title;
-  final IconData icon;
+  final Widget icon;
   final bool selected, nested;
   final int count;
-  final bool showStatus;
   final VoidCallback onTap;
 
   @override
@@ -355,15 +353,12 @@ class _SidebarItemState extends State<SidebarItem> {
                               SizedBox(
                                 width: 56,
                                 child: Center(
-                                  child: Badge(
-                                    isLabelVisible: widget.showStatus,
-                                    backgroundColor: Colors.green,
-                                    smallSize: 8,
-                                    child: Icon(
-                                      widget.icon,
+                                  child: IconTheme.merge(
+                                    data: IconThemeData(
                                       size: 22,
                                       color: colors.onSurfaceVariant,
                                     ),
+                                    child: widget.icon,
                                   ),
                                 ),
                               ),

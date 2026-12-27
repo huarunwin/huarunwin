@@ -141,7 +141,11 @@ GitHub 来源会打开版本与资源选择弹窗。默认优先选有适合当�
 
 [FlClash 嵌入规范](proxy-dashboard.md#最终架构与维护规范)规定了维护方式。宿主通过 `lib/integrations/flclash/proxy_tab.dart` 创建一次代理入口。首次进入时加载。已保存独立模块配置时随宿主恢复。IndexedStack 保留会话，TickerMode 和嵌套 Navigator 负责页面活动与返回。连接提示只监听运行状态。宿主与代理之间的专用通道只传递打开代理页的导航事件。
 
-Fork 的 `lib/embedded.dart` 初始化原生桥、独立 Riverpod 容器、Drift 和 Application。仪表盘与工具使用同一个容器。应用级任务管理订阅及资源，页面切换不启动第二个内核。FlClash 专用 HTTP 客户端使用它自己的代理设置，不改写宿主全局网络策略。嵌入版直接显示仪表盘，退出代理不会退出华润赢。
+代理导航器与宿主其他页面的 Scaffold 并列，使用整个窗口。由 `ProxyViewport` 传入宿主导航及可见状态。Fork 通过 `EmbeddedRoot` 在首层路由内放置导航，只有该页的内容得到浮动底栏所需的底部间距和扣除侧栏后的实际宽度。其余路由沿用 FlClash 的键盘、遮罩、转场和返回逻辑。宿主的拖动收键盘监听不接收代理内部的滚动通知。详见[导航与弹层规则](flclash-adaptation.md#android-导航与弹层规则)。
+
+Fork 的 `lib/embedded.dart` 初始化原生桥、独立 Riverpod 容器、Drift 和 Application。仪表盘与工具使用同一个容器。应用级任务管理订阅及资源，页面切换不启动第二个内核。FlClash 的订阅请求和 WebDAV 使用独立的 HTTP 客户端和 TLS 信任上下文，与代理内核共用固定版本的公共根证书包，不改写宿主全局网络策略。嵌入版直接显示仪表盘。退出后释放会话、断开内核连接并重置数据库句柄，重开时等待清理完成，复用已初始化的原生桥。
+
+宿主将实际配色与亮度传给模块，跟随偏好独立于 FlClash 自定义主题。切换主题仅更新界面。模块版本从随包的 `third_party/FlClash/pubspec.yaml` 读取。
 
 Android 复用 Fork 的 Activity 插件、ServiceState、common、core 和 service 模块。VPN 与本机代理由同一状态机选择，下载服务独立。通知与导入链接进入代理页，APK 仍交给安装流程。旧版代理通道、调度和 VPN 服务不注册。Concord 固定源码、JNI 和内置资源的构建方式见[运行与构建](development.md)。
 

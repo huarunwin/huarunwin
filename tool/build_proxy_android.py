@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REV = "75f4014f32e149732979cf167485820199263400"
 URL = f"https://codeload.github.com/concord-net/concord/tar.gz/{REV}"
 SHA256 = "77dce45b5015edd70fdeb62511e36641fb21ece9098a469c989c13e1458c433f"
+# Mozilla CA extract used by the pinned FlClash release workflow.
+CA_BUNDLE = ROOT / "assets/proxy/ca-certificates.crt"
+CA_SHA256 = "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505"
 NDK = "28.2.13676358"
 RUST = "1.100.0"
 GO = "1.27.3"
@@ -77,6 +80,9 @@ def sources(cache: Path) -> Path:
                     out.write(data)
                 os.chmod(out.name, item.mode & 0o777)
                 os.replace(out.name, path)
+    if digest(CA_BUNDLE) != CA_SHA256:
+        raise ValueError("Unexpected FlClash CA bundle digest")
+    shutil.copyfile(CA_BUNDLE, directory / "assets/ca-certificates.crt")
     return directory
 
 

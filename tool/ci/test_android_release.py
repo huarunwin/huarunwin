@@ -5,7 +5,8 @@ import tempfile
 from unittest.mock import patch
 import zipfile
 
-from android_release import (OFFLINE_DOCUMENTS, PROXY_LIBRARIES, ROOT, certificate_digest,
+from android_release import (CA_ASSET, OFFLINE_DOCUMENTS, PROXY_LIBRARIES, ROOT, VERSION_ASSET,
+                             certificate_digest,
                              package, property_value, verify_apk, verify_payload, verify_release_libraries)
 
 
@@ -20,13 +21,14 @@ MANIFEST = """
 """
 
 
-def fixture(apk, *, omit=None, machine=183):
+def fixture(apk, *, omit=None, machine=183, stale_core=False, abi="arm64-v8a"):
     with zipfile.ZipFile(apk, "w") as archive:
         for name in ("libflutter.so", "libapp.so", *PROXY_LIBRARIES):
             if name != omit:
-                archive.writestr("lib/arm64-v8a/" + name,
-                                 b"\x7fELF\x02\x01" + bytes(12) + machine.to_bytes(2, "little"))
-        for name in OFFLINE_DOCUMENTS:
+                archive.writestr(f"lib/{abi}/" + name,
+                                 b"\x7fELF\x02\x01" + bytes(12) + machine.to_bytes(2, "little")
+                                 + ((ROOT / CA_ASSET).read_bytes() if name == "libconcord.so" and not stale_core else b""))
+        for name in (*OFFLINE_DOCUMENTS, CA_ASSET, VERSION_ASSET):
             if name != omit:
                 archive.write(ROOT / name, "assets/flutter_assets/" + name)
 
@@ -54,6 +56,31 @@ class AndroidReleaseTests(unittest.TestCase):
                     with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "16 KiB.*libplugin"):
                         verify_release_libraries(apk, "arm64-v8a")
 
+    def test_armv7_allows_4k_plugins_but_keeps_16k_for_core_and_64_bit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "app.apk"
+            reader = root / "ndk/28.2.13676358/toolchains/llvm/prebuilt/host/bin/llvm-readelf"
+            reader.parent.mkdir(parents=True)
+            reader.touch()
+            aligned = "  LOAD 0x0 0x4000\n"
+            small = "  LOAD 0x0 0x1000\n"
+            with patch("android_release.android_sdk", return_value=root), \
+                    patch("android_release.subprocess.check_output") as run:
+                fixture(apk, abi="armeabi-v7a")
+                run.side_effect = [small, small, aligned, aligned, aligned, small, small]
+                verify_release_libraries(apk, "armeabi-v7a")
+                run.side_effect = [small, small, small]
+                with self.assertRaisesRegex(ValueError, "16 KiB.*libconcord"):
+                    verify_release_libraries(apk, "armeabi-v7a")
+                run.side_effect = ["  LOAD 0x0 0x800\n"]
+                with self.assertRaisesRegex(ValueError, "4 KiB"):
+                    verify_release_libraries(apk, "armeabi-v7a")
+                fixture(apk, abi="x86_64")
+                run.side_effect = [small]
+                with self.assertRaisesRegex(ValueError, "16 KiB"):
+                    verify_release_libraries(apk, "x86_64")
+
     def test_optimized_apk_requires_both_flutter_and_app_libraries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -72,10 +99,13 @@ class AndroidReleaseTests(unittest.TestCase):
     def test_proxy_payload_requires_every_library_and_document_and_a_private_vpn_service(self):
         with tempfile.TemporaryDirectory() as directory:
             apk = Path(directory) / "app.apk"
-            for missing in (*PROXY_LIBRARIES, *OFFLINE_DOCUMENTS):
+            for missing in (*PROXY_LIBRARIES, *OFFLINE_DOCUMENTS, CA_ASSET, VERSION_ASSET):
                 fixture(apk, omit=missing)
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     verify_payload(apk, "arm64-v8a", MANIFEST)
+            fixture(apk, stale_core=True)
+            with self.assertRaisesRegex(ValueError, "CA bundle"):
+                verify_payload(apk, "arm64-v8a", MANIFEST)
             fixture(apk, machine=62)
             with self.assertRaisesRegex(ValueError, "ELF architecture"):
                 verify_payload(apk, "arm64-v8a", MANIFEST)

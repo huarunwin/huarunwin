@@ -49,6 +49,8 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Check reviewed FlClash revisions
+        run: python3 tool/ci/check_flclash.py
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
       - name: Resolve release version

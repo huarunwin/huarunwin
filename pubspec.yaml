@@ -44,6 +44,8 @@ flutter:
     - assets/updater/windows.ps1
     - assets/updater/linux.sh
     - assets/brand/huarun-icon.png
+    - assets/proxy/ca-certificates.crt
+    - third_party/FlClash/pubspec.yaml
     - assets/licenses/flclash.txt
     - assets/licenses/concord.txt
     - assets/licenses/apksig.txt

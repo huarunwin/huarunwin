@@ -1,4 +1,5 @@
 # Bundle the same license and privacy bytes on every runner, including Windows.
 /LICENSE text eol=lf
 /assets/licenses/*.txt text eol=lf
+/assets/proxy/ca-certificates.crt -text
 /docs/privacy.md text eol=lf

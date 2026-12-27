@@ -37,6 +37,8 @@ Android 默认包含[代理仪表盘](proxy-dashboard.md)。宿主 Gradle 导入
 
 首次构建会下载校验固定的 Concord 源码，按锁文件构建 Rust、Go 和 JNI。输出位于 `build/proxy/jniLibs/<ABI>/`。只调试某个架构时可用 `python3 tool/build_proxy_android.py --abi arm64-v8a`，搭配 `fvm flutter build apk --debug --target-platform android-arm64 --split-per-abi`。另两组分别为 `armeabi-v7a` 与 `android-arm`、`x86_64` 与 `android-x64`。缺少所选架构的任一库时 Gradle 会中止构建。完整 APK 和流水线需要三个架构。执行 `fvm flutter clean` 或更新内核、JNI、工具链后重新构建，可用 `--cache` 指定独立的原生构建缓存。再次运行会根据已校验的归档恢复缺失或不一致的内核源文件。不要在缓存目录手动修改源码。Rust、JNI 及 ARMv7 的 Go 链接步骤均要求与 16 KiB 内存页兼容。ARMv7 使用生成的 NDK 编译器包装脚本，链接参数在上游生成构建摘要前生效。
 
+内核构建脚本按固定 SHA-256 核对 `assets/proxy/ca-certificates.crt`，把它写入临时解压的 Concord 源码目录，保留子模块原始占位文件。Flutter 的代理请求使用同一份证书包和独立的 `SecurityContext`。更新上游基准时对照 Fork 的 `.github/workflows/build.yaml` 中的 `CA_BUNDLE` 和 `CA_BUNDLE_SHA256`，同步证书文件、构建摘要和许可说明，再重建全部架构。发布校验同时核对 APK 中的 Flutter 资源和内核二进制，旧内核缺少该证书包时必须重新构建。
+
 同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。GitHub 自动生成的客户端 ZIP 不含子模块内容。用 ZIP 构建时，将配套源码包内 `FlClash-*.tar.gz` 的顶层目录内容解压到 `third_party/FlClash/`，再分别将 `prism_ui-*.tar.gz` 和 `concord-*.tar.gz` 去掉顶层目录后解压到其 `plugins/prism_ui/` 和 `concord/`，跳过上面的 Git 命令。Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。在已同步子模块的 Git 工作区生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
 
 单独核对嵌入版存储位置和原生库加载时，在隔离的测试设备上安装 Debug 应用和同一次构建的 `:app:assembleDebugAndroidTest` 测试包，执行以下命令。用例核对 Android 模块目录、偏好前缀及 JNI 加载，不发起代理连接。

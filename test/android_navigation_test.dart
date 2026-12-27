@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
+import 'package:fl_clash/embedded.dart' show EmbeddedRoot;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
@@ -438,7 +439,11 @@ void main() {
     await show(
       tester,
       size: const Size(800, 844),
-      proxyDashboard: (page: const Text('仪表盘'), connected: null, open: null),
+      proxyDashboard: (
+        page: const EmbeddedRoot(child: Text('仪表盘')),
+        connected: null,
+        open: null,
+      ),
     );
     expect(
       tester
@@ -461,7 +466,7 @@ void main() {
       await show(
         tester,
         proxyDashboard: (
-          page: const Text('代理仪表盘'),
+          page: const EmbeddedRoot(child: Text('代理仪表盘')),
           connected: null,
           open: open,
         ),
@@ -477,6 +482,70 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  testWidgets('proxy routes cover the dock without inheriting its inset', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    const root = Key('proxy-root');
+    const detail = Key('proxy-detail');
+    await show(
+      tester,
+      proxyDashboard: (
+        page: HeroControllerScope.none(
+          child: Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) =>
+                  const EmbeddedRoot(child: SizedBox.expand(key: root)),
+            ),
+          ),
+        ),
+        connected: null,
+        open: null,
+      ),
+    );
+    await select(tester, '翻墙');
+    final settings = tester.getCenter(find.bySemanticsLabel('设置'));
+    final dashboard = tester.element(find.byKey(root));
+    expect(tester.getSize(find.byKey(root)), const Size(390, 844));
+    expect(MediaQuery.paddingOf(dashboard).bottom, greaterThan(24));
+    unawaited(
+      showDialog<void>(
+        context: dashboard,
+        useRootNavigator: false,
+        builder: (_) => const AlertDialog(title: Text('代理确认')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    expect(find.text('代理确认'), findsNothing);
+    expect(index(tester), 3);
+    unawaited(
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const SizedBox.expand(key: detail),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CompactNavigation), findsNothing);
+    expect(tester.getSize(find.byKey(detail)), const Size(390, 844));
+    expect(MediaQuery.paddingOf(tester.element(find.byKey(detail))).bottom, 24);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(detail)).height, 844);
+    expect(
+      MediaQuery.viewInsetsOf(tester.element(find.byKey(detail))).bottom,
+      260,
+    );
+    tester.view.resetViewInsets();
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(index(tester), 3);
+    expect(tester.element(find.byKey(root)), same(dashboard));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets(
     'dashboard uses one navigation and survives sidebar transitions',
     (tester) async {
@@ -486,7 +555,11 @@ void main() {
       addTearDown(connected.dispose);
       await show(
         tester,
-        proxyDashboard: (page: dashboard, connected: connected, open: null),
+        proxyDashboard: (
+          page: const EmbeddedRoot(child: Material(child: dashboard)),
+          connected: connected,
+          open: null,
+        ),
       );
       expect(find.byKey(dashboard.key!, skipOffstage: false), findsNothing);
       expect(
@@ -494,28 +567,39 @@ void main() {
             .widget<CompactNavigation>(find.byType(CompactNavigation))
             .destinations
             .map((tab) => tab.label),
-        ['发现', 'VPS', '机场', '代理', '设置'],
+        ['发现', 'VPS', '机场', '翻墙', '设置'],
       );
+      final cat = find.byKey(const ValueKey('nav-proxy-cat'));
+      expect(tester.getSize(cat.first), const Size.square(28));
       expect(find.byTooltip('应用库'), findsOneWidget);
       await select(tester, '机场');
       expect(index(tester), 2);
       expect(path(tester), '/jichang');
-      await select(tester, '代理');
+      await select(tester, '翻墙');
       expect(index(tester), 3);
       final dashboardState = tester.state(field);
       await select(tester, '设置');
       connected.value = true;
       await tester.pumpAndSettle();
-      expect(tester.getSemantics(find.bySemanticsLabel('代理')).value, '已连接');
-      await select(tester, '代理');
+      expect(tester.getSemantics(find.bySemanticsLabel('翻墙')).value, '已连接');
+      await select(tester, '翻墙');
       expect(tester.state(field), same(dashboardState));
       tester.view.physicalSize = const Size(900, 844);
       await tester.pumpAndSettle();
       final proxy = find.byKey(const ValueKey('nav-proxy'));
+      expect(tester.getSemantics(proxy).label, '翻墙');
       expect(tester.getSemantics(proxy).value, '已连接');
+      expect(
+        tester.getSize(find.descendant(of: proxy, matching: cat)),
+        const Size.square(22),
+      );
+      final dot = find.descendant(of: proxy, matching: find.byType(Badge));
+      expect(tester.getSize(dot), const Size.square(8));
+      expect(tester.getCenter(dot).dx, tester.getTopRight(cat).dx);
       connected.value = false;
       await tester.pumpAndSettle();
       expect(tester.getSemantics(proxy).value, isEmpty);
+      expect(dot, findsNothing);
       final airport = find.byKey(const ValueKey('nav-site-/jichang'));
       expect(
         tester.getTopLeft(proxy).dy,
@@ -524,6 +608,11 @@ void main() {
       expect(tester.state(field), same(dashboardState));
       await tester.tap(find.byTooltip('收起侧边栏'));
       await tester.pumpAndSettle();
+      final tooltip = find.descendant(
+        of: proxy,
+        matching: find.byType(Tooltip),
+      );
+      expect(tester.widget<Tooltip>(tooltip).message, '翻墙');
       await tester.tap(find.byKey(const ValueKey('nav-library')));
       await tester.pumpAndSettle();
       final library = tester.state(find.byType(AppLibraryPage));
@@ -563,7 +652,7 @@ void main() {
     await show(
       tester,
       proxyDashboard: (
-        page: const Text('仪表盘'),
+        page: const EmbeddedRoot(child: Text('仪表盘')),
         connected: connected,
         open: null,
       ),
