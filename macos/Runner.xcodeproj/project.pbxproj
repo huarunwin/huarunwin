@@ -229,6 +229,7 @@
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				A81700000000000000000001 /* Installer Helper */,
+				A81700000000000000000002 /* Embed Concord */,
 			);
 			buildRules = (
 			);
@@ -369,6 +370,16 @@
             shellPath = /bin/sh;
             shellScript = "/bin/sh \"${PROJECT_DIR}/Installer/build.sh\"";
         };
+		A81700000000000000000002 /* Embed Concord */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Embed Concord";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$PROJECT_DIR/embed_concord.sh\"";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */

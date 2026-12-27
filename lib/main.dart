@@ -38,9 +38,11 @@ Stream<LicenseEntry> projectLicenses({required bool android}) async* {
     'FlClash',
     'Prism UI',
   ], '$notices\n\n$gpl');
-  if (android) {
+  if (android || Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     final concord = await rootBundle.loadString('assets/licenses/concord.txt');
     yield LicenseEntryWithLineBreaks(const ['Concord'], '$concord\n\n$gpl');
+  }
+  if (android) {
     final apache = await rootBundle.loadString('assets/licenses/apksig.txt');
     yield LicenseEntryWithLineBreaks(
       const ['Gson'],

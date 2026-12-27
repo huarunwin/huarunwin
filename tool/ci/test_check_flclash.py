@@ -1,4 +1,5 @@
-import io
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -23,11 +24,21 @@ class FlClashReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unreviewed changes"):
             check.verify("upstream", "fork")
 
-    @patch("sys.stdout", new_callable=io.StringIO)
+    @patch("check_flclash.git", side_effect=["fork", "fork", "", "unexpected"])
+    def test_android_build_and_fork_must_use_the_same_concord(self, git):
+        with self.assertRaisesRegex(ValueError, "concord pin"):
+            check.verify("upstream", "fork")
+
     @patch("check_flclash.git")
-    def test_candidate_reports_conflicts_and_requires_review_even_without_overlap(self, git, output):
+    def test_candidate_reports_shared_paths_and_requires_review_even_without_overlap(self, git):
         for path in ("shared", "new"):
-            git.side_effect = ["candidate", path, "shared", "commits", "stat"]
-            with self.assertRaisesRegex(ValueError, "new features"):
-                check.report_candidate("upstream", "fork", "candidate")
-            self.assertEqual(output.getvalue().splitlines()[-1], "shared" if path == "shared" else "(none)")
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp, patch.object(check, "ROOT", Path(tmp)):
+                git.side_effect = ["candidate", path, "shared", "false", "abc1234 feat(core): new feature",
+                                   "+++ b/CHANGELOG.md\n+Added support", "pin change", "stat"]
+                with self.assertRaisesRegex(ValueError, "new features"):
+                    check.report_candidate("upstream", "fork", "candidate")
+                report = (Path(tmp) / "build/proxy/flclash-review-candidate.txt").read_text()
+                self.assertIn(f"Also adapted: {int(path == 'shared')}", report)
+                self.assertIn("feat(core): new feature", report)
+                self.assertIn("Added support", report)
+                self.assertIn("pin change", report)

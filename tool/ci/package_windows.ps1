@@ -30,12 +30,16 @@ if ($env:GITHUB_ACTIONS -ne 'true') {
 if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows build failed' }
 
 $bundle = Join-Path $PWD "build/windows/$target/runner/Release"
-foreach ($required in @('huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
+$proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'manifest.json')
+foreach ($required in $proxyFiles + @('EnableLoopback.exe', 'huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
   if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) { throw "Missing Flutter bundle entry: $required" }
 }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage, $output -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $bundle 'huarunwin.exe'), (Join-Path $bundle 'data') -Destination $stage -Recurse
+foreach ($file in $proxyFiles) {
+  Copy-Item -LiteralPath (Join-Path $bundle $file) -Destination $stage
+}
 Get-ChildItem -LiteralPath $bundle -Filter '*.dll' -File | Copy-Item -Destination $stage
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -115,6 +119,12 @@ Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Extension -in @('.ex
       }
     }
   }
+# The upstream .NET utility is a fixed managed PE32 assembly shared by both architectures.
+$loopback = Join-Path $bundle 'EnableLoopback.exe'
+if ((Get-FileHash -LiteralPath $loopback -Algorithm SHA256).Hash -ne '0ccf6f4b2f6e89ddb50b3075fd6b604ef7c0d6b13ce377781d898dcd8f9c91d7') {
+  throw 'Unexpected EnableLoopback.exe revision'
+}
+Copy-Item -LiteralPath $loopback -Destination $stage
 AssertIdentity (Join-Path $stage 'huarunwin.exe')
 python tool/ci/build.py verify-documents (Join-Path $stage 'data/flutter_assets')
 if ($LASTEXITCODE -ne 0) { throw 'Missing or stale offline documents' }

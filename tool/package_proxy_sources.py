@@ -16,9 +16,9 @@ import subprocess
 import tarfile
 import tempfile
 
-from build_proxy_android import CA_BUNDLE, OUTPUT, REV, ROOT, RUST, TARGETS, digest, download_verified, sources
+from build_proxy_android import CA_BUNDLE, OUTPUT, RUST, TARGETS, digest, download_verified, sources
+from ci.check_flclash import CONCORD, FORK, JNI, PRISM, ROOT, verify_build_inputs
 
-PRISM = "c661c8040033daac613f12e8bedae0f4d061e69f"
 PRISM_SHA = "a9ddcdf48f9de00bb2d28a430fa80e2b4d3b464745e31ab553448e39160c82bd"
 GSON = "gson-2.14.0-sources.jar"
 GSON_SHA = "a4873f0ef88981cab520c3d7449cd89a68e605f15e9fe46e1aa2c77d5f87eb6f"
@@ -32,14 +32,22 @@ def run(directory: Path, *command: str) -> str:
 
 
 def rust_sources(directory: Path):
-    args = ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "host-tuple"]
-    for target, _ in TARGETS.values():
-        args += ["--filter-platform", target]
-    metadata = json.loads(run(directory, *args))
+    targets = ["host-tuple", *(target for target, _ in TARGETS.values())]
+    if directory != JNI:
+        targets.extend(("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu",
+                        "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"))
+    # Cargo 1.100 can panic when resolving multiple target filters together.
+    packages = {}
+    for target in targets:
+        args = ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target]
+        if directory.name == "helper" and "windows" in target:
+            args += ["--features", "windows-service"]
+        for package in json.loads(run(directory, *args))["packages"]:
+            packages[package["id"]] = package
     lock = (directory / "Cargo.lock").read_text()
-    for package in metadata["packages"]:
+    for package in packages.values():
         if package["source"] is None:
-            continue  # Local crate included in the client or Concord source.
+            continue  # Local crate included in the FlClash or Concord source.
         if package["source"] != CRATES_IO:
             raise ValueError("Unexpected Cargo registry")
         name, version = package["name"], package["version"]
@@ -76,32 +84,26 @@ def include(archive, name, data):
     archive.addfile(member, io.BytesIO(data))
 
 
-def flclash_source(cache: Path) -> Path:
-    fork = ROOT / "third_party/FlClash"
-    commit = run(ROOT, "git", "rev-parse", ":third_party/FlClash").strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", commit) or run(fork, "git", "rev-parse", "HEAD").strip() != commit:
-        raise ValueError("Initialize the pinned FlClash submodule before packaging")
-    for path, expected in (("plugins/prism_ui", PRISM), ("concord", REV)):
-        if run(fork, "git", "rev-parse", f"{commit}:{path}").strip() != expected:
-            raise ValueError(f"FlClash pin mismatch for {path}")
+def flclash_source(cache: Path, commit: str) -> Path:
     output = cache / f"FlClash-{commit}.tar.gz"
     with tempfile.TemporaryDirectory(dir=cache) as temp:
         archive = Path(temp) / "source.tar.gz"
-        run(fork, "git", "archive", "--format=tar.gz", f"--prefix=FlClash-{commit}/",
+        run(FORK, "git", "archive", "--format=tar.gz", f"--prefix=FlClash-{commit}/",
             f"--output={archive}", commit)
         archive.replace(output)
     return output
 
 
 def package(cache: Path, output: Path):
+    commit = verify_build_inputs()
     core = sources(cache)
-    fork = flclash_source(cache)
+    fork = flclash_source(cache, commit)
     if (ROOT / "assets/licenses/concord.txt").read_bytes() != (core / "THIRD_PARTY_NOTICES.md").read_bytes():
         raise ValueError("Concord source and bundled notices differ")
     files = {
         fork.name: fork,
         CA_BUNDLE.relative_to(ROOT).as_posix(): CA_BUNDLE,
-        f"concord-{REV}.tar.gz": cache / f"concord-{REV}.tar.gz",
+        f"concord-{CONCORD}.tar.gz": cache / f"concord-{CONCORD}.tar.gz",
         f"prism_ui-{PRISM}.tar.gz": download_verified(
             cache / f"prism_ui-{PRISM}.tar.gz",
             f"https://codeload.github.com/chen08209/prism_ui/tar.gz/{PRISM}", PRISM_SHA),
@@ -109,7 +111,7 @@ def package(cache: Path, output: Path):
             f"https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.14.0/{GSON}", GSON_SHA),
     }
     licenses = {}
-    for directory in (core, ROOT / "android/proxy/jni", ROOT / "third_party/FlClash/plugins/native/rust"):
+    for directory in (core, JNI, FORK / "plugins/native/rust", FORK / "services/helper"):
         for name, path, license_id in rust_sources(directory):
             files[name] = path
             licenses[name] = license_id
@@ -133,8 +135,8 @@ def package(cache: Path, output: Path):
                 include(archive, name, (ROOT / name).read_bytes())
             include(archive, "README.txt", (
                 "本包与同一次发布说明中的客户端源码 ZIP 配套使用。构建步骤见 docs/development.md。\n"
-                "客户端源码含修改后的 Flutter 代码、宿主 Android 适配、FlClash JNI 和构建脚本。\n"
-                "本包保留 FlClash 适配分支、Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
+                "客户端源码含修改后的 Flutter 代码、宿主 Android 适配和构建脚本。\n"
+                "本包保留 FlClash 适配分支（含 android/core/jni）、Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
                 "各组件许可与版权声明见原始归档及 assets/licenses。核对请运行 sha256sum -c SHA256SUMS。\n"
             ).encode())
         bundle.replace(output)

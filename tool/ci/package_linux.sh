@@ -17,6 +17,9 @@ output="$PWD/build/release/packages"
 stage="$PWD/build/release/linux-amd64"
 for required in \
   "$bundle/huarunwin" \
+  "$bundle/FlClashCore" \
+  "$bundle/HuarunWinProxyHelper" \
+  "$bundle/manifest.json" \
   "$bundle/lib/libapp.so" \
   "$bundle/data/icudtl.dat" \
   "$bundle/data/flutter_assets" \

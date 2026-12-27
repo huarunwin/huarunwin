@@ -19,7 +19,7 @@ mkdir -p "$output"
 executable_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 executable="$app/Contents/MacOS/$executable_name"
 helper="$app/Contents/Helpers/HuarunInstaller"
-for binary in "$executable" "$helper"; do
+for binary in "$executable" "$helper" "$app/Contents/MacOS/FlClashCore" "$app/Contents/MacOS/libconcord_tsnet.dylib"; do
   architectures="$(xcrun lipo -archs "$binary")"
   [[ $architectures == "$expected_arch" ]] || {
     echo "Expected $expected_arch, found $architectures: $binary" >&2

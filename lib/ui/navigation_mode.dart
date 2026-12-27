@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'navigation_icon.dart';
 import 'theme.dart';
 
+const resourcesNavigationLabel = '资源';
+const proxyNavigationLabel = '翻墙';
+
 enum HomeNavigationMode {
   regular('常规模式', [
     ('发现', NavigationIcon.discovery()),
     ('VPS', NavigationIcon.cloud()),
     ('机场', NavigationIcon.airplane()),
-    ('翻墙', NavigationIcon.cat()),
+    (proxyNavigationLabel, NavigationIcon.cat()),
     ('设置', NavigationIcon.settings()),
   ]),
   proxyFirst('翻墙优先', [
@@ -21,18 +24,81 @@ enum HomeNavigationMode {
 
   const HomeNavigationMode(this.label, this.destinations);
 
+  List<String> get sidebarGroups => this == proxyFirst
+      ? const [proxyNavigationLabel, resourcesNavigationLabel]
+      : const [resourcesNavigationLabel, proxyNavigationLabel];
+
   final String label;
   final List<(String, Widget)> destinations;
 }
 
 class NavigationPreview extends StatelessWidget {
-  const NavigationPreview({super.key, required this.mode});
+  const NavigationPreview({super.key, required this.mode, this.wide = false});
 
   final HomeNavigationMode mode;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (wide) {
+      return SizedBox(
+        height: 64,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: colors.surfaceBright,
+              shape: surfaceShape(10),
+            ),
+            child: SizedBox(
+              width: 156,
+              child: Column(
+                children: [
+                  for (final (index, label) in mode.sidebarGroups.indexed) ...[
+                    if (index != 0)
+                      Divider(
+                        height: 1,
+                        indent: 12,
+                        endIndent: 12,
+                        color: colors.outlineVariant,
+                      ),
+                    SizedBox(
+                      height: 31,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          IconTheme(
+                            data: IconThemeData(
+                              size: 16,
+                              color: index == 0
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                            ),
+                            child: label == proxyNavigationLabel
+                                ? const NavigationIcon.cat()
+                                : const NavigationIcon.discovery(),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            label,
+                            textScaler: TextScaler.noScaling,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: 52,
       width: double.infinity,

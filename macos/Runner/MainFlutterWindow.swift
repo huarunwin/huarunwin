@@ -20,6 +20,11 @@ class MainFlutterWindow: NSWindow {
       name: "win.huarun/window", binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     startupChannel?.setMethodCallHandler { [weak self] call, result in
+      if call.method == "proxyWindowReady", let ready = call.arguments as? Bool {
+        (NSApp.delegate as? AppDelegate)?.proxyWindowReady = ready
+        result(nil)
+        return
+      }
       guard call.method == "firstFrameReady" else {
         result(FlutterMethodNotImplemented)
         return
