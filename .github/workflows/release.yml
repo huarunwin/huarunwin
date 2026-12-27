@@ -142,7 +142,7 @@ jobs:
         run: python3 tool/ci/release.py validate
       - name: Install Android cross-compilers
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' 'cmake;3.22.1'
+          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1'
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target '${{ matrix.target }}'
           case "$(uname -m)" in
@@ -215,7 +215,7 @@ jobs:
           path: build/proxy/jniLibs
       - name: Install pinned Android SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+          bash tool/ci/install_android_sdk.sh \
             'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
       - name: Install FlClash native toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
