@@ -4,14 +4,14 @@ FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
 FlClash app icon design: June2 and Arue.
-Embedded adaptation, 2026-12-27, GPL-3.0-only
-https://github.com/huarunwin/FlClash/tree/0e55bcd24ecb4d084a5810789e67f5450cc9a30b
-Android embeds the FlClash dashboard, tools, storage, subscription management,
+Embedded adaptation, 2026-12-28, GPL-3.0-only
+https://github.com/huarunwin/FlClash/tree/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095
+Android, macOS, Windows and Linux embed the FlClash dashboard, tools, storage, subscription management,
 network configuration, usage analysis and backup UI. Changes cover embedded
 startup, routing, preferences and file isolation, Android entry points and
 notifications, package assets and native build hooks. The host owns app updates.
 The embedded dashboard opens without the standalone disclaimer or its
-retyping prompt. Regular mode adds profile and tool shortcuts beside Edit.
+retyping prompt. Compact regular mode adds profile and tool shortcuts beside Edit.
 Proxy-first mode keeps the original dashboard actions (2026-12-27).
 The embedded dashboard places network speed after profiles and proxy groups
 on first use. The host license page provides project links in place of the
@@ -23,11 +23,19 @@ when hidden, and pending warnings and errors resume on return.
 Concord and Prism UI source revisions are pinned without code modifications.
 The module can reopen in the host process and reads its version from its
 packaged manifest. Its theme follows the host by default with an opt-out.
-Standalone navigation and minimize settings are hidden in embedded mode.
+The host supplies primary navigation. Android hides minimize settings.
+Desktop integration (2026-12-27, updated 2026-12-28) adapts the native window, tray, startup,
+Helper identity and artifact staging, separates module-only exit and desktop
+Core/tray reopening from full host termination, and guards standalone window
+blur, silent launch and update download tests. Windows runner callbacks and Core
+packaging are adapted from the pinned GPL-3.0-only FlClash sources above.
+The Windows build includes upstream windows/EnableLoopback.exe unchanged.
+This third-party utility retains its own copyright and license. Redistribution
+terms require separate confirmation before a formal release.
 The recent tasks setting explains its effect on the entire host app.
 Startup recovery is scoped to the embedded module. Its HTTP clients load
 additional trust roots without changing the host’s default trust settings.
-The Android build supplies the same Mozilla CA extract as the FlClash workflow.
+The embedded build supplies the same Mozilla CA extract as the FlClash workflow.
 The embedded desktop build verifies the host CA bundle and stages it in a
 separate Concord workspace (build hook adaptation, 2026-12-27).
 Mozilla CA Certificate Store (MPL-2.0)
@@ -35,7 +43,8 @@ https://curl.se/ca/cacert-2026-09-25.pem
 https://www.mozilla.org/MPL/2.0/
 The unmodified certificate bundle is included in assets/proxy/ca-certificates.crt.
 Android native build options adapted from android/core/build.gradle.kts for Python and CI.
-Android uses android/core/jni and the original JNI class names.
+Android builds and packages the unmodified android/core/jni sources directly
+from the pinned FlClash fork (2026-12-27), retaining the original JNI class names.
 This application is maintained separately by 华润赢.
 
 FlClash service icons

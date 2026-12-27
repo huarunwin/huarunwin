@@ -184,11 +184,15 @@ void main() {
           findsOneWidget,
         );
         if (value == 'Windows') {
-          await tester.tap(find.byKey(const ValueKey('nav-type-server')));
+          await tester.tap(find.byKey(const ValueKey('catalog-type-menu')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('type-server')));
           await tester.pumpAndSettle();
           expect(find.text('Server Example'), findsOneWidget);
           expect(preferences.getString('catalogPlatform'), 'Windows');
-          await tester.tap(find.byKey(const ValueKey('nav-applications')));
+          await tester.tap(find.byKey(const ValueKey('catalog-type-menu')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('type-all')));
           await tester.pumpAndSettle();
           expect(selection(tester), 'Windows');
         }

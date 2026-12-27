@@ -80,22 +80,21 @@ enum _Section {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _proxyLabel = '翻墙';
   static const _proxyIcon = NavigationIcon.cat(key: ValueKey('nav-proxy-cat'));
   static const _modeKey = 'navigationMode';
   HomeNavigationMode _mode = HomeNavigationMode.regular;
-  bool get _canSwitch =>
-      _hasProxy && defaultTargetPlatform == TargetPlatform.android;
-  bool get _priority => _canSwitch && _mode == HomeNavigationMode.proxyFirst;
+  bool _wide = false;
+  bool get _showProxyTabs => _hasProxy && (_wide || _priority);
+  bool get _priority => _hasProxy && _mode == HomeNavigationMode.proxyFirst;
   String get _lastTabKey => _priority ? 'lastProxyHomeTab' : 'lastHomeTab';
   List<PageLabel>? _pages;
   bool get _proxyActive =>
       section == _Section.proxy ||
-      (_priority &&
+      (_showProxyTabs &&
           section.page != null &&
           (section != _Section.settings || _pages != null));
   _Section get _destination =>
-      _priority && _isMobileContent ? _Section.discover : section;
+      _priority && !_wide && _isMobileContent ? _Section.discover : section;
   static const _proxyDestinations = {
     _Section.proxy: NavigationDestination(icon: _proxyIcon, label: '仪表盘'),
     _Section.proxies: NavigationDestination(
@@ -128,7 +127,13 @@ class _HomePageState extends State<HomePage> {
     ),
   };
   Map<_Section, NavigationDestination> get _primaryPages {
-    final pages = _pages ?? const [PageLabel.dashboard, PageLabel.profiles];
+    final pages =
+        _pages ??
+        [
+          PageLabel.dashboard,
+          PageLabel.profiles,
+          if (_wide) PageLabel.requests,
+        ];
     return {
       for (final tab in pages.map(_Section.fromPage))
         if (tab != _Section.settings) tab: _proxyDestinations[tab]!,
@@ -166,7 +171,6 @@ class _HomePageState extends State<HomePage> {
   CatalogSort sort = CatalogSort.comprehensive;
   CatalogStarPeriod starPeriod = CatalogStarPeriod.week;
   CatalogStarMetric starMetric = CatalogStarMetric.count;
-  String? _expandedSidebarGroup = 'applications';
   late bool _sidebarExpanded;
   int _mobileTab = 0;
   final _directoriesKey = GlobalKey(debugLabel: 'home-directories');
@@ -211,8 +215,11 @@ class _HomePageState extends State<HomePage> {
     _sidebarExpanded =
         widget.controller.preferences.getBool('sidebarExpanded') ?? true;
     widget.libraryRequests?.addListener(_showDownloads);
-    _proxyVisited = _hasProxy && resumeProxy(widget.controller.preferences);
-    if (_canSwitch &&
+    _proxyVisited =
+        _hasProxy &&
+        (defaultTargetPlatform != TargetPlatform.android ||
+            resumeProxy(widget.controller.preferences));
+    if (_hasProxy &&
         widget.controller.preferences.get(_modeKey) ==
             HomeNavigationMode.proxyFirst.name) {
       _mode = HomeNavigationMode.proxyFirst;
@@ -227,35 +234,40 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _wide = MediaQuery.sizeOf(context).width >= 900;
+    if (_showProxyTabs && section == _Section.settings) _proxyVisited = true;
+    if (!_showProxyTabs) {
+      _pages = null;
+      section = _compactTab(section);
+      _beforeLibrary = _compactTab(_beforeLibrary);
+    }
+  }
+
+  _Section _compactTab(_Section tab) =>
+      tab.page != null && tab != _Section.settings ? _Section.proxy : tab;
+
   void _restoreTab() {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_hasProxy && defaultTargetPlatform != TargetPlatform.android) return;
     if (_hasProxy && widget.proxyDashboard?.open?.value == true) {
       _activateTab(_Section.proxy);
       return;
     }
     final saved = widget.controller.preferences.get(_lastTabKey);
-    if (_priority) {
-      final tab = _Section.values
-          .where(
-            (tab) =>
-                tab.name == saved &&
-                (tab == _Section.discover || tab.page != null),
-          )
-          .firstOrNull;
-      _activateTab(tab ?? _Section.proxy);
-      return;
-    }
-    final tab = _homeTabs.where((tab) => tab.name == saved).firstOrNull;
-    _activateTab(
-      tab == null || (tab == _Section.proxy && !_hasProxy)
-          ? _Section.discover
-          : tab,
-    );
+    final tab = _Section.values.where((tab) {
+      if (tab.name != saved) return false;
+      if (tab.page != null && tab != _Section.settings) return _hasProxy;
+      return _homeTabs.contains(tab);
+    }).firstOrNull;
+    _activateTab(tab ?? (_priority ? _Section.proxy : _Section.discover));
   }
 
   void _rememberTab() {
-    if (defaultTargetPlatform != TargetPlatform.android ||
-        !(_homeTabs.contains(section) || _priority && section.page != null)) {
+    if ((!_hasProxy && defaultTargetPlatform != TargetPlatform.android) ||
+        !(_homeTabs.contains(section) ||
+            _showProxyTabs && section.page != null)) {
       return;
     }
     final prefs = widget.controller.preferences;
@@ -265,18 +277,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _changeMode(HomeNavigationMode mode) {
-    if (!_canSwitch || mode == _mode) return;
+    if (!_hasProxy || mode == _mode) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _mode = mode;
-      _pages = null;
-      if (_priority) _proxyVisited = true;
+      if (!_showProxyTabs) _pages = null;
+      if (_showProxyTabs) _proxyVisited = true;
     });
     unawaited(widget.controller.preferences.setString(_modeKey, mode.name));
   }
 
   void _updatePages(List<PageLabel>? pages) {
-    if (!mounted || !_priority || listEquals(_pages, pages)) return;
+    if (!mounted || !_showProxyTabs || listEquals(_pages, pages)) return;
     setState(() {
       _pages = pages;
       bool missing(_Section tab) =>
@@ -368,7 +380,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.controller, widget.downloads]),
     builder: (context, _) {
-      final desktop = MediaQuery.sizeOf(context).width >= 900;
+      final desktop = _wide;
       final mobileTabs = _usesMobileTabs;
       final standaloneLibrary =
           !desktop && _hasProxy && section == _Section.library;
@@ -422,7 +434,7 @@ class _HomePageState extends State<HomePage> {
             if (_proxyVisited)
               ProxyViewport(
                 active: proxyActive,
-                tabs: !_priority
+                tabs: !_showProxyTabs
                     ? null
                     : EmbeddedTabs(
                         selected: section.page ?? PageLabel.dashboard,
@@ -465,7 +477,7 @@ class _HomePageState extends State<HomePage> {
       if (_hasProxy && !_priority)
         _Section.proxy: const NavigationDestination(
           icon: _proxyIcon,
-          label: _proxyLabel,
+          label: proxyNavigationLabel,
         ),
       _Section.settings: const NavigationDestination(
         icon: NavigationIcon.settings(),
@@ -664,26 +676,32 @@ class _HomePageState extends State<HomePage> {
       controller: widget.controller,
       downloads: widget.downloads,
       mode: _mode,
-      onModeChanged: _canSwitch ? _changeMode : null,
+      wideNavigation: _wide,
+      onModeChanged: _hasProxy ? _changeMode : null,
       hostContext: tools == null ? null : context,
       proxyTools: tools,
     ),
   );
 
   Widget _combinedSettings(BuildContext proxyContext, Widget tools) {
-    final inset = MediaQuery.paddingOf(proxyContext).bottom;
+    final hostMedia = MediaQuery.of(context);
+    final proxyMedia = MediaQuery.of(proxyContext);
+    final inset = proxyMedia.padding.bottom;
     return Localizations.override(
       context: context,
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: PageBottomInset(
-          inset: inset,
-          child: PageSafeArea(
-            bottom: false,
-            child: _settings(
-              tools: Localizations.override(
-                context: proxyContext,
-                child: tools,
+      child: MediaQuery(
+        data: proxyMedia.copyWith(textScaler: hostMedia.textScaler),
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: PageBottomInset(
+            inset: inset,
+            child: PageSafeArea(
+              bottom: false,
+              child: _settings(
+                tools: Localizations.override(
+                  context: proxyContext,
+                  child: MediaQuery(data: proxyMedia, child: tools),
+                ),
               ),
             ),
           ),
@@ -737,6 +755,7 @@ class _HomePageState extends State<HomePage> {
         _mobileTab = 0;
         section = tab;
       case _Section.settings:
+        if (_showProxyTabs) _proxyVisited = true;
         section = tab;
       case _Section.library:
       case _Section.other:
@@ -865,53 +884,16 @@ class _HomePageState extends State<HomePage> {
     expanded: _sidebarExpanded,
     onToggle: _toggleSidebar,
     entries: [
-      if (_priority)
-        for (final entry in _primaryPages.entries)
-          _nav(
-            entry.value.label,
-            entry.value.icon,
-            section == entry.key,
-            () => _selectTab(entry.key),
-            key: ValueKey('nav-${entry.key.name}'),
-          ),
-      _navGroup(
-        id: 'applications',
-        title: '发现',
-        icon: Icons.grid_view_rounded,
-        active: _destination == _Section.discover,
-        onSelectFirst: () => _selectApplicationType(null),
-        children: [
-          _nav(
-            _priority ? '全部应用' : '全部',
-            const Icon(Icons.apps_rounded),
-            section == _Section.discover && applicationType == null,
-            () => _selectApplicationType(null),
-            key: const ValueKey('nav-applications'),
-            nested: true,
-          ),
-          for (final type in ApplicationType.values)
-            _nav(
-              type.label,
-              Icon(switch (type) {
-                ApplicationType.client => Icons.devices_rounded,
-                ApplicationType.server => Icons.dns_outlined,
-                ApplicationType.subscriptionTool =>
-                  Icons.subscriptions_outlined,
-                ApplicationType.ruleConfig => Icons.rule_rounded,
-                ApplicationType.other => Icons.extension_outlined,
-              }),
-              section == _Section.discover && applicationType == type,
-              () => _selectApplicationType(type),
-              key: ValueKey('nav-type-${type.value}'),
-              nested: true,
-            ),
-          if (_priority) ...[
-            _siteNav('/vps', nested: true),
-            _siteNav('/jichang', nested: true),
-          ],
-        ],
+      if (_priority) ..._proxyEntries(),
+      if (_hasProxy)
+        SidebarHeading(resourcesNavigationLabel, divider: _priority),
+      _nav(
+        '发现',
+        const Icon(Icons.grid_view_rounded),
+        section == _Section.discover,
+        () => _selectTab(_Section.discover),
+        key: const ValueKey('nav-applications'),
       ),
-      const SizedBox(height: 12),
       _nav(
         '应用库',
         const Icon(Icons.inventory_2_outlined),
@@ -920,19 +902,13 @@ class _HomePageState extends State<HomePage> {
         key: const ValueKey('nav-library'),
         count: _activeDownloads,
       ),
-      if (!_priority) ...[_siteNav('/vps'), _siteNav('/jichang')],
-      if (_hasProxy && !_priority)
-        _nav(
-          _proxyLabel,
-          _proxyIcon,
-          section == _Section.proxy,
-          () => _selectTab(_Section.proxy),
-          key: const ValueKey('nav-proxy'),
-        ),
+      _siteNav('/vps'),
+      _siteNav('/jichang'),
+      if (_hasProxy && !_priority) ..._proxyEntries(),
     ],
     footer: [
       _nav(
-        _priority ? '设置' : '偏好设置',
+        _hasProxy ? '设置' : '偏好设置',
         const Icon(Icons.tune_rounded),
         section == _Section.settings,
         () => _selectTab(_Section.settings),
@@ -946,55 +922,25 @@ class _HomePageState extends State<HomePage> {
     ],
   );
 
-  Widget _siteNav(String path, {bool nested = false}) => _nav(
+  List<Widget> _proxyEntries() => [
+    SidebarHeading(proxyNavigationLabel, divider: !_priority),
+    for (final entry in _primaryPages.entries)
+      _nav(
+        entry.value.label,
+        entry.value.icon,
+        section == entry.key,
+        () => _selectTab(entry.key),
+        key: ValueKey('nav-${entry.key.name}'),
+      ),
+  ];
+
+  Widget _siteNav(String path) => _nav(
     SiteRoutes.sections[path]!,
     Icon(siteIcon(path)),
     section == _siteSection(path) && sitePath == path,
     () => _selectSitePath(path),
     key: ValueKey('nav-site-$path'),
-    nested: nested,
   );
-
-  Widget _navGroup({
-    required String id,
-    required String title,
-    required IconData icon,
-    required bool active,
-    required VoidCallback onSelectFirst,
-    required List<Widget> children,
-  }) {
-    final expanded = _sidebarExpanded && _expandedSidebarGroup == id;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _nav(
-          title,
-          Icon(icon),
-          active && !expanded,
-          () {
-            setState(() {
-              _sidebarExpanded = true;
-              _expandedSidebarGroup = expanded ? null : id;
-            });
-            if (!expanded && !active) onSelectFirst();
-            unawaited(
-              widget.controller.preferences.setBool('sidebarExpanded', true),
-            );
-          },
-          key: ValueKey('nav-group-$id'),
-          expanded: expanded,
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: expanded
-              ? Column(mainAxisSize: MainAxisSize.min, children: children)
-              : const SizedBox.shrink(),
-        ),
-      ],
-    );
-  }
 
   Widget _nav(
     String title,
@@ -1002,21 +948,17 @@ class _HomePageState extends State<HomePage> {
     bool selected,
     VoidCallback tap, {
     Key? key,
-    bool nested = false,
-    bool? expanded,
     int count = 0,
   }) => Semantics(
     key: key,
     container: true,
     selected: selected,
-    expanded: expanded,
     button: true,
     child: SidebarItem(
       title: title,
       icon: icon,
       selected: selected,
       onTap: tap,
-      nested: nested,
       count: count,
     ),
   );
@@ -1062,7 +1004,6 @@ class _HomePageState extends State<HomePage> {
     final filters = CatalogFilterControls(
       inline: inlineFilters,
       compact: compact,
-      showType: !desktop,
       showClientFilters: clientFilters,
       onReset: !compact && !desktop && hasFilters ? _resetFilters : null,
       type: applicationType,
@@ -1144,7 +1085,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                         onChanged: filters.onChanged,
                       ),
-                    if (!compact && (!desktop || clientFilters)) ...[
+                    if (!compact) ...[
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1336,23 +1277,6 @@ class _HomePageState extends State<HomePage> {
       if (section == _Section.discover) _mobileTab = 0;
     });
     if (section == _Section.discover) unawaited(_loadMetadata());
-  }
-
-  void _selectApplicationType(ApplicationType? type) {
-    _changeFilters(() {
-      section = _Section.discover;
-      _mobileTab = 0;
-      if (applicationType != type) {
-        applicationType = type;
-        core = source = price = '全部';
-        if (type == null) {
-          widget.controller.restoreCatalogPlatform();
-        } else {
-          widget.controller.clearCatalogPlatform();
-        }
-      }
-    });
-    _rememberTab();
   }
 
   _Section _siteSection(String path) => switch (path) {

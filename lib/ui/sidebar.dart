@@ -239,6 +239,54 @@ class _AppSidebarState extends State<AppSidebar> {
   }
 }
 
+class SidebarHeading extends StatelessWidget {
+  const SidebarHeading(this.label, {super.key, required this.divider});
+
+  final String label;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = context
+        .dependOnInheritedWidgetOfExactType<_SidebarPresentation>()!
+        .progress;
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (divider) Divider(height: 16, color: colors.outlineVariant),
+          ClipRect(
+            child: Align(
+              heightFactor: progress,
+              alignment: AlignmentDirectional.centerStart,
+              child: Opacity(
+                opacity: progress,
+                child: Semantics(
+                  header: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 6),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.fade,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SidebarPresentation extends InheritedWidget {
   const _SidebarPresentation({required this.progress, required super.child});
 
@@ -256,13 +304,12 @@ class SidebarItem extends StatefulWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
-    this.nested = false,
     this.count = 0,
   });
 
   final String title;
   final Widget icon;
-  final bool selected, nested;
+  final bool selected;
   final int count;
   final VoidCallback onTap;
 
@@ -279,7 +326,6 @@ class _SidebarItemState extends State<SidebarItem> {
     final progress = context
         .dependOnInheritedWidgetOfExactType<_SidebarPresentation>()!
         .progress;
-    final inset = widget.nested ? 12 * progress : 0.0;
     final height =
         40.0 + math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14);
     final shape = surfaceShape(10);
@@ -296,11 +342,11 @@ class _SidebarItemState extends State<SidebarItem> {
       maxLines: 1,
     )..layout();
     final countWidth = widget.count > 0 ? 28.0 : 0.0;
-    final labelWidth = 196 - inset - 56 - 12 - countWidth;
+    final labelWidth = 196 - 56 - 12 - countWidth;
     final showTooltip = progress < 1 || label.width > labelWidth;
     label.dispose();
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(12 + inset, 2, 12, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: FocusableActionDetector(
         onShowFocusHighlight: (value) => setState(() => _focus = value),
         actions: {
@@ -346,8 +392,8 @@ class _SidebarItemState extends State<SidebarItem> {
                       ClipRect(
                         child: OverflowBox(
                           alignment: AlignmentDirectional.centerStart,
-                          minWidth: 196 - inset,
-                          maxWidth: 196 - inset,
+                          minWidth: 196,
+                          maxWidth: 196,
                           child: Row(
                             children: [
                               SizedBox(

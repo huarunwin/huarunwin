@@ -316,6 +316,13 @@ void main() {
     return (controller, downloads);
   }
 
+  Future<void> chooseType(WidgetTester tester, ApplicationType? type) async {
+    await tester.tap(find.byKey(const ValueKey('catalog-type-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('type-${type?.value ?? 'all'}')));
+    await tester.pumpAndSettle();
+  }
+
   for (final target in [TargetPlatform.macOS, TargetPlatform.android]) {
     testWidgets(
       'all-type search spans platforms without replacing browsing preferences on $target',
@@ -439,8 +446,7 @@ void main() {
         (ApplicationType.ruleConfig, '规则 Mihomo', 'blackmatrix7 规则集'),
         (ApplicationType.client, 'flcl', 'FlClash'),
       ]) {
-        await tester.tap(find.byKey(ValueKey('nav-type-${type.value}')));
-        await tester.pumpAndSettle();
+        await chooseType(tester, type);
         expect(
           tester.widget<TextField>(find.byType(TextField)).decoration!.hintText,
           '搜索${type.label}',
@@ -473,16 +479,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final type in ApplicationType.values) {
-        expect(find.byKey(ValueKey('nav-type-${type.value}')), findsOneWidget);
+        expect(find.byKey(ValueKey('nav-type-${type.value}')), findsNothing);
       }
-      expect(find.byKey(const ValueKey('catalog-type-menu')), findsNothing);
+      final typeMenu = find.byKey(const ValueKey('catalog-type-menu'));
+      final platformMenu = find.byKey(const ValueKey('catalog-platform-menu'));
+      expect(tester.getCenter(typeMenu).dy, tester.getCenter(platformMenu).dy);
+      expect(
+        tester.getTopRight(typeMenu).dx,
+        lessThan(tester.getTopLeft(platformMenu).dx),
+      );
       await tester.tap(find.byKey(const ValueKey('catalog-platform-menu')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('platform-option-macOS')));
       await tester.pumpAndSettle();
       expect(find.text('Tower'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('nav-type-server')));
-      await tester.pumpAndSettle();
+      await chooseType(tester, ApplicationType.server);
       expect(find.text('3x-ui'), findsOneWidget);
       expect(find.text('FlClash'), findsNothing);
       expect(find.byKey(const ValueKey('catalog-platform-menu')), findsNothing);
@@ -494,8 +505,7 @@ void main() {
       expect(downloads.tasks, isEmpty);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('nav-applications')));
-      await tester.pumpAndSettle();
+      await chooseType(tester, null);
       expect(
         find.byKey(const ValueKey('catalog-platform-menu')),
         findsOneWidget,
@@ -507,7 +517,7 @@ void main() {
   );
 
   testWidgets(
-    'applications group starts open and toggles without changing filters',
+    'Discover is a single destination that preserves the current filters',
     (tester) async {
       final (controller, downloads) = await setup(
         tester,
@@ -517,13 +527,13 @@ void main() {
         HuarunApp(controller: controller, downloads: downloads),
       );
       await tester.pumpAndSettle();
-      final group = find.byKey(const ValueKey('nav-group-applications'));
-      bool expanded() => tester.widget<Semantics>(group).properties.expanded!;
-      bool selected() => tester.widget<Semantics>(group).properties.selected!;
-      expect(expanded(), isTrue);
-      expect(find.byKey(const ValueKey('nav-applications')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('nav-type-client')));
-      await tester.pumpAndSettle();
+      final discover = find.byKey(const ValueKey('nav-applications'));
+      expect(
+        find.byKey(const ValueKey('nav-group-applications')),
+        findsNothing,
+      );
+      expect(tester.widget<Semantics>(discover).properties.expanded, isNull);
+      await chooseType(tester, ApplicationType.client);
       await tester.tap(find.byKey(const ValueKey('catalog-platform-menu')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('platform-option-macOS')));
@@ -538,57 +548,10 @@ void main() {
         (widget) => widget is Text && widget.data == 'FlClash',
       );
       final results = tester.getTopLeft(resultCard);
-      await tester.tap(group);
+      await tester.tap(discover);
       await tester.pumpAndSettle();
-      expect(expanded(), isFalse);
-      expect(selected(), isTrue);
-      expect(find.byKey(const ValueKey('nav-type-client')), findsNothing);
-      expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '客户端');
-      expect(find.text('1 款应用'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        'FlClash',
-      );
       expect(tester.getTopLeft(resultCard), results);
-      await tester.tap(group);
-      await tester.pumpAndSettle();
-      expect(expanded(), isTrue);
-      expect(
-        tester
-            .widget<Semantics>(find.byKey(const ValueKey('nav-type-client')))
-            .properties
-            .selected,
-        isTrue,
-      );
-      expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '客户端');
-      await tester.tap(find.byTooltip('清空搜索'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('nav-applications')));
-      await tester.pumpAndSettle();
-      expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '发现');
-      expect(find.text('1 款应用'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'entering collapsed applications from another tab selects its first child',
-    (tester) async {
-      final (controller, downloads) = await setup(
-        tester,
-        const Size(1240, 900),
-      );
-      await tester.pumpWidget(
-        HuarunApp(controller: controller, downloads: downloads),
-      );
-      await tester.pumpAndSettle();
-      final group = find.byKey(const ValueKey('nav-group-applications'));
       for (final iconOnly in [false, true]) {
-        await tester.tap(find.byKey(const ValueKey('nav-type-server')));
-        await tester.pumpAndSettle();
-        expect(find.text('1 款应用'), findsOneWidget);
-        await tester.tap(group);
-        await tester.pumpAndSettle();
         if (iconOnly) {
           await tester.tap(find.byTooltip('收起侧边栏'));
           await tester.pumpAndSettle();
@@ -597,31 +560,33 @@ void main() {
           iconOnly ? materialTooltip('偏好设置') : find.text('偏好设置'),
         );
         await tester.pumpAndSettle();
-        expect(find.text('外观'), findsOneWidget);
-        await tester.tap(group);
+        expect(tester.widget<Semantics>(discover).properties.selected, isFalse);
+        await tester.tap(discover);
         await tester.pumpAndSettle();
-        expect(tester.widget<Semantics>(group).properties.expanded, isTrue);
-        expect(
-          tester
-              .widget<Semantics>(find.byKey(const ValueKey('nav-applications')))
-              .properties
-              .selected,
-          isTrue,
-        );
-        expect(find.text('5 款应用'), findsOneWidget);
-        expect(find.text('FlClash'), findsOneWidget);
-        expect(find.text('Tower'), findsOneWidget);
+        expect(tester.widget<Semantics>(discover).properties.selected, isTrue);
         expect(
           tester.getSize(find.byKey(const ValueKey('desktop-sidebar'))).width,
-          220,
+          iconOnly ? 80 : 220,
         );
+        expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '客户端');
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'FlClash',
+        );
+        expect(controller.catalogPlatform, 'macOS');
+        expect(find.text('1 款应用'), findsOneWidget);
       }
+      await tester.tap(find.byTooltip('清空搜索'));
+      await tester.pumpAndSettle();
+      await chooseType(tester, null);
+      expect(tester.widget<PageHeader>(find.byType(PageHeader)).title, '发现');
+      expect(find.text('1 款应用'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'sidebar types share the catalog and stay selected across navigation and resizing',
+    'type menu keeps Discover selected across sidebar and window resizing',
     (tester) async {
       final (controller, downloads) = await setup(
         tester,
@@ -644,10 +609,9 @@ void main() {
         'Demo Helper',
       ];
       for (final (index, type) in ApplicationType.values.indexed) {
-        await tester.tap(find.byKey(ValueKey('nav-type-${type.value}')));
-        await tester.pumpAndSettle();
-        expect(selected('nav-type-${type.value}'), isTrue);
-        expect(selected('nav-applications'), isFalse);
+        await chooseType(tester, type);
+        expect(selected('nav-applications'), isTrue);
+        expect(materialTooltip('应用类型：${type.label}'), findsOneWidget);
         expect(find.text(titles[index]), findsOneWidget);
         for (final other in titles.where((title) => title != titles[index])) {
           expect(find.text(other), findsNothing);
@@ -660,72 +624,41 @@ void main() {
       await tester.tap(find.byTooltip('收起侧边栏'));
       await tester.pumpAndSettle();
       expect(tester.getSize(sidebar).width, 80);
-      expect(find.byKey(const ValueKey('nav-type-rule-config')), findsNothing);
-      expect(selected('nav-group-applications'), isTrue);
+      expect(selected('nav-applications'), isTrue);
       expect(materialTooltip('发现'), findsOneWidget);
       expect(controller.preferences.getBool('sidebarExpanded'), isFalse);
-      expect(find.text('1 款应用'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
-      await tester.pumpAndSettle();
-      expect(tester.getSize(sidebar).width, 220);
-      await tester.tap(find.byKey(const ValueKey('nav-type-client')));
-      await tester.pumpAndSettle();
-      expect(find.text('FlClash'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('nav-type-rule-config')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('收起侧边栏'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
+      await chooseType(tester, ApplicationType.ruleConfig);
+      expect(tester.getSize(sidebar).width, 80);
+      expect(find.text('blackmatrix7 规则集'), findsOneWidget);
+      await tester.tap(find.byTooltip('展开侧边栏'));
       await tester.pumpAndSettle();
       expect(tester.getSize(sidebar).width, 220);
       expect(controller.preferences.getBool('sidebarExpanded'), isTrue);
-      expect(selected('nav-type-rule-config'), isTrue);
-      expect(find.text('1 款应用'), findsOneWidget);
-
-      await tester.tap(find.text('偏好设置'));
-      await tester.pumpAndSettle();
-      expect(selected('nav-group-applications'), isFalse);
-      // Close the inactive group, then enter it from Settings.
-      await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
-      await tester.pumpAndSettle();
-      expect(find.text('外观'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('nav-group-applications')));
-      await tester.pumpAndSettle();
-      expect(selected('nav-applications'), isTrue);
-      expect(find.text('5 款应用'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('nav-type-rule-config')));
-      await tester.pumpAndSettle();
-      expect(selected('nav-type-rule-config'), isTrue);
-      expect(find.text('1 款应用'), findsOneWidget);
-
+      expect(materialTooltip('应用类型：规则与配置'), findsOneWidget);
       tester.view.physicalSize = const Size(600, 900);
       await tester.pumpAndSettle();
       expect(find.byType(CompactNavigation), findsOneWidget);
-      expect(find.byKey(const ValueKey('nav-type-rule-config')), findsNothing);
+      expect(sidebar, findsNothing);
       expect(materialTooltip('应用类型：规则与配置'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('catalog-type-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('type-client')));
-      await tester.pumpAndSettle();
+      await chooseType(tester, ApplicationType.client);
       tester.view.physicalSize = const Size(1240, 900);
       await tester.pumpAndSettle();
-      expect(selected('nav-type-client'), isTrue);
-      expect(find.byKey(const ValueKey('catalog-type-menu')), findsNothing);
+      expect(materialTooltip('应用类型：客户端'), findsOneWidget);
+      expect(selected('nav-applications'), isTrue);
 
       await tester.tap(find.byKey(const ValueKey('catalog-platform-menu')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('platform-option-macOS')));
       await tester.pumpAndSettle();
-      expect(selected('nav-type-client'), isTrue);
+      expect(materialTooltip('应用类型：客户端'), findsOneWidget);
       await tester.tap(find.text('重置筛选'));
       await tester.pumpAndSettle();
-      expect(selected('nav-type-client'), isTrue);
+      expect(materialTooltip('应用类型：客户端'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('catalog-platform-menu')),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('nav-applications')));
-      await tester.pumpAndSettle();
+      await chooseType(tester, null);
       expect(selected('nav-applications'), isTrue);
       expect(find.text('5 款应用'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -738,7 +671,7 @@ void main() {
   ) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final (controller, downloads) = await setup(tester, const Size(940, 600));
+    final (controller, downloads) = await setup(tester, const Size(940, 340));
     await tester.pumpWidget(
       HuarunApp(controller: controller, downloads: downloads),
     );
@@ -755,7 +688,7 @@ void main() {
     await tester.drag(sidebar, const Offset(0, 1400));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('nav-group-applications')).hitTestable(),
+      find.byKey(const ValueKey('nav-applications')).hitTestable(),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

@@ -29,6 +29,7 @@ class SettingsPage extends StatelessWidget {
     required this.downloads,
     this.showBackButton = false,
     this.mode = HomeNavigationMode.regular,
+    this.wideNavigation = false,
     this.onModeChanged,
     this.proxyTools,
     this.hostContext,
@@ -37,6 +38,7 @@ class SettingsPage extends StatelessWidget {
   final DownloadManager downloads;
   final bool showBackButton;
   final HomeNavigationMode mode;
+  final bool wideNavigation;
   final ValueChanged<HomeNavigationMode>? onModeChanged;
   final Widget? proxyTools;
   final BuildContext? hostContext;
@@ -111,12 +113,17 @@ class SettingsPage extends StatelessWidget {
                           Expanded(
                             child: _AppearanceChoice(
                               label: option.label,
-                              hint: option.destinations
-                                  .map((item) => item.$1)
-                                  .join('、'),
+                              hint: wideNavigation
+                                  ? option.sidebarGroups.join('、')
+                                  : option.destinations
+                                        .map((item) => item.$1)
+                                        .join('、'),
                               selected: mode == option,
                               onTap: () => change(option),
-                              preview: NavigationPreview(mode: option),
+                              preview: NavigationPreview(
+                                mode: option,
+                                wide: wideNavigation,
+                              ),
                             ),
                           ),
                       ],

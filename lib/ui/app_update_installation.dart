@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_changelog.dart';
 import '../data/models.dart';
+import '../integrations/flclash/proxy_tab.dart' show exitDesktopProxy;
 import '../services/download_platform.dart';
 import '../services/downloads.dart';
 import '../services/self_update.dart';
@@ -52,7 +53,10 @@ Future<void> installClientUpdate(
     task,
     (digest) => SelfUpdateInstaller.install(manager, task, digest),
   );
-  if (exitRequired) exit(0);
+  if (exitRequired) {
+    await exitDesktopProxy();
+    exit(0);
+  }
 }
 
 class AppUpdateDownloadPage extends StatefulWidget {

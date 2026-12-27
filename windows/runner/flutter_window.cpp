@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "../../third_party/FlClash/windows/runner/native.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -56,11 +57,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
+    if (message == WM_SHOWWINDOW || message == WM_SIZE) {
+      flutter_controller_->engine()->ProcessExternalWindowMessage(
+          flutter_controller_->view()->GetNativeWindow(), message, wparam, lparam);
+    }
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);
     if (result) {
       return *result;
+    }
+    using WindowMessage = bool (*)(HWND, UINT, WPARAM, LPARAM, LRESULT*);
+    static const auto proxy_message =
+        NativeFunction<WindowMessage>("flclash_window_message");
+    LRESULT handled = 0;
+    if (proxy_message && proxy_message(hwnd, message, wparam, lparam, &handled)) {
+      return handled;
     }
   }
 

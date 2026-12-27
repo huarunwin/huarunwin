@@ -21,9 +21,9 @@
   </picture>
 </p>
 
-华润赢是一个跨平台的翻墙应用商店，汇集代理客户端、服务端、订阅工具、规则与配置，帮助你发现、下载、安装和管理翻墙工具，同时提供 VPS 与机场的公开资料。
+华润赢是一个**跨平台的翻墙应用商店**，汇集代理客户端、服务端、订阅工具、规则与配置，并提供 VPS 与机场的公开资料。你可以在这里发现、下载、安装和管理翻墙工具，也可以通过内置的 [FlClash](https://github.com/concord-net/FlClash)（基于 Concord 内核）直接导入订阅、选择节点并连接，无需另装代理客户端。
 
-应用资料来自 [huarun.win](https://huarun.win/)，支持手机、平板与桌面布局。客户端采用 [GNU GPL 第 3 版](LICENSE) 开源。
+应用、VPS 与机场资料来自 [huarun.win](https://huarun.win/)。华润赢适配手机、平板和桌面，采用 [GNU GPL 第 3 版](LICENSE) 开源。
 
 ## 功能
 
@@ -34,7 +34,8 @@
 - **macOS 安装助手**：处理 DMG／ZIP 中的应用，检查应用身份、签名与架构，确认后安装或替换。
 - **Linux 应用管理**支持按发行版和架构选择 DEB／RPM／Arch 包或 AppImage，安装后核对本机状态，提供可确认的打开、更新和卸载操作。
 - **VPS 与机场**：浏览公开资料，按条件搜索与筛选，在应用内查看详情。
-- **Android 代理**支持导入订阅和本地配置、选点、测速，以及通过系统 VPN 或本机代理连接。使用范围见[代理仪表盘](docs/proxy-dashboard.md)。
+- **内置代理**支持导入订阅和本地配置、节点测速、切换出站模式和查看流量统计。Android 可使用系统 VPN 或本机代理，桌面端可使用系统代理或虚拟网卡。详见[代理仪表盘](docs/proxy-dashboard.md)。
+- **导航模式**可在「设置 → 外观」中切换。常规模式优先展示应用和服务目录，翻墙优先模式把仪表盘、代理和配置放在前面。
 - **适应不同屏幕**：手机、平板与桌面布局，浅色／深色主题和本地缓存；无内置广告、分析统计或崩溃上报。
 
 ## 下载
@@ -48,7 +49,7 @@
 | macOS 13 及以上 | `arm64`、`amd64` DMG | Apple Silicon 选择 `arm64`，Intel 选择 `amd64`。 |
 | Windows | `amd64`、`arm64` 安装版 EXE／便携 ZIP | x64 需 Windows 10 1809 及以上，ARM64 需 Windows 11；ZIP 完整解压后运行。 |
 
-各版本以 Release 实际附件为准。Linux 构建条件见[运行与构建](docs/development.md#linux)，iOS 等平台的实际验证范围见[验证记录](docs/verification.md)。
+当前源码已为 Android、macOS、Windows 和 Linux 接入代理功能。各平台的实际验证范围见[验证记录](docs/verification.md)，下载时请以对应版本的 [Release 说明和附件](https://github.com/huarunwin/huarunwin/releases)为准。Linux 构建条件见[运行与构建](docs/development.md#linux)。
 
 ## 常见问题排查
 
@@ -82,4 +83,6 @@ Copyright © 2026 华润赢项目著作权人。除另有说明外，本项目�
 
 第三方依赖遵循各自许可证，其权利不受项目许可缩减。项目许可与第三方许可可在“设置 → 关于华润赢 → 软件许可”查看，随附的原生依赖声明位于 [assets/licenses](assets/licenses/)。
 
-感谢 [Flutter](https://flutter.dev/)、[FlClash](https://github.com/chen08209/FlClash)、[Komi Store](https://github.com/komi-store/komi-store) 和 [AppManager](https://github.com/MuntashirAkon/AppManager) 提供的工具与设计参考。代理仪表盘包含对 [FlClash 代码的适配](assets/licenses/flclash.txt)。Android APK 修改使用 [ARSCLib](https://github.com/REAndroid/ARSCLib)（Apache-2.0），并参考 [APKEditor](https://github.com/REAndroid/APKEditor) 与 [Apktool](https://github.com/iBotPeaches/Apktool)。
+代理功能基于 [FlClash](https://github.com/concord-net/FlClash) 和 [Concord](https://github.com/concord-net/concord)。感谢两个项目的贡献者。详见 [FlClash 适配与许可声明](assets/licenses/flclash.txt)和 [Concord 第三方声明](assets/licenses/concord.txt)。
+
+感谢 [Flutter](https://flutter.dev/)、[Komi Store](https://github.com/komi-store/komi-store) 和 [AppManager](https://github.com/MuntashirAkon/AppManager) 提供的工具与设计参考。Android APK 修改使用 [ARSCLib](https://github.com/REAndroid/ARSCLib)（Apache-2.0），并参考 [APKEditor](https://github.com/REAndroid/APKEditor) 与 [Apktool](https://github.com/iBotPeaches/Apktool)。

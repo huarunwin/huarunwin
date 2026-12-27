@@ -10,6 +10,8 @@ import '../../ui/compact_navigation.dart';
 
 export 'package:fl_clash/embedded.dart' show EmbeddedTabs, PageLabel;
 
+Future<void> exitDesktopProxy() => EmbeddedFlClash.exitDesktop();
+
 const _channel = MethodChannel('win.huarun/flclash');
 
 ProxyDashboard? createProxyTab() {
@@ -24,6 +26,9 @@ ProxyDashboard? createProxyTab() {
       }),
     );
     return (page: const _ProxyTab(), open: open);
+  }
+  if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
+    return (page: const _ProxyTab(), open: null);
   }
   return null;
 }
@@ -62,7 +67,9 @@ class ProxyViewport extends StatelessWidget {
             context: context,
             locale: Localizations.localeOf(context),
             child: MediaQuery(
-              data: media,
+              data: Platform.isMacOS && sidebar != null
+                  ? media.removePadding(removeTop: true)
+                  : media,
               child: Material(type: MaterialType.transparency, child: control),
             ),
           );
@@ -147,6 +154,7 @@ class _ProxyTab extends StatefulWidget {
 class _ProxyTabState extends State<_ProxyTab> {
   Widget? _page;
   bool _closed = false;
+  bool _directoryBusy = false;
   bool _starting = false;
   int _generation = 0;
   EmbeddedPalette? _palette;
@@ -155,7 +163,14 @@ class _ProxyTabState extends State<_ProxyTab> {
     versionAsset: 'third_party/FlClash/pubspec.yaml',
     clearDataTip: '将删除代理模块的配置、设置和本地记录，保留华润赢其他数据。清理后可重新打开代理。',
     clearPreferencesTip: '代理设置无法读取。要重置代理设置吗？订阅文件和其他业务数据会保留。',
-    onConnected: (_) {},
+    onWindowReady: (ready) {
+      if (Platform.isMacOS) {
+        unawaited(
+          const MethodChannel('win.huarun/window')
+              .invokeMethod<void>('proxyWindowReady', ready),
+        );
+      }
+    },
     onExit: _close,
   );
 
@@ -206,6 +221,7 @@ class _ProxyTabState extends State<_ProxyTab> {
     final generation = ++_generation;
     setState(() {
       _starting = true;
+      _directoryBusy = false;
       _closed = false;
     });
     try {
@@ -216,6 +232,8 @@ class _ProxyTabState extends State<_ProxyTab> {
           _starting = false;
         });
       }
+    } on EmbeddedDirectoryBusy {
+      if (mounted) setState(() => _directoryBusy = true);
     } catch (_) {
       if (mounted && generation == _generation) _close();
     }
@@ -241,7 +259,7 @@ class _ProxyTabState extends State<_ProxyTab> {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('代理已关闭'),
+          Text(_directoryBusy ? '代理数据目录暂不可用，请检查其他华润赢实例后重试。' : '代理已关闭'),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _start,

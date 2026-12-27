@@ -854,19 +854,13 @@ class CatalogSortControls extends StatelessWidget {
                     SizedBox(
                       width:
                           buttonWidths?[1] ??
-                          CompactCatalogMenu.widthOf(
-                            context,
-                            starPeriod.label,
-                          ),
+                          CompactCatalogMenu.widthOf(context, starPeriod.label),
                       child: period,
                     ),
                     SizedBox(
                       width:
                           buttonWidths?[2] ??
-                          CompactCatalogMenu.widthOf(
-                            context,
-                            starMetric.label,
-                          ),
+                          CompactCatalogMenu.widthOf(context, starMetric.label),
                       child: metric,
                     ),
                   ],
@@ -1049,13 +1043,12 @@ class CatalogFilterControls extends StatelessWidget {
     required this.price,
     required this.onChanged,
     required this.onPlatformChanged,
-    this.showType = true,
     this.showClientFilters = true,
     this.onReset,
     this.compact = false,
   });
 
-  final bool inline, showType, showClientFilters, compact;
+  final bool inline, showClientFilters, compact;
   final VoidCallback? onReset;
   final ApplicationType? type;
   final String platform, core, source, price;
@@ -1112,7 +1105,7 @@ class CatalogFilterControls extends StatelessWidget {
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 600;
           final spacing = compact ? 6.0 : 8.0;
-          final menuCount = (showType ? 1 : 0) + (clientFilters ? 4 : 0);
+          final menuCount = clientFilters ? 5 : 1;
           final twoColumns =
               constraints.maxWidth <
               MediaQuery.textScalerOf(context).scale(90) * menuCount +
@@ -1126,7 +1119,7 @@ class CatalogFilterControls extends StatelessWidget {
                 // Give the longer code-status label more room in a single row.
                 : (constraints.maxWidth - spacing * (menuCount - 1)) *
                       weight /
-                      (showType ? 21 : 17);
+                      21;
             return ConstrainedBox(
               constraints: BoxConstraints(
                 minWidth: clientFilters && twoColumns ? width : 0,
@@ -1141,14 +1134,13 @@ class CatalogFilterControls extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (showType)
-                fit(
-                  _typeMenu(
-                    type,
-                    (value) => onChanged(value, '全部', '全部', '全部'),
-                    compact: compact,
-                  ),
+              fit(
+                _typeMenu(
+                  type,
+                  (value) => onChanged(value, '全部', '全部', '全部'),
+                  compact: compact,
                 ),
+              ),
               if (clientFilters) ...[
                 fit(_platformMenu(compact: compact)),
                 fit(

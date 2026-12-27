@@ -520,6 +520,45 @@ void main() {
   ];
 
   testWidgets(
+    'wide modes move both modules together and retain the desktop tabs',
+    (tester) async {
+      final pages = ValueNotifier([...normalPages, PageLabel.requests]);
+      addTearDown(pages.dispose);
+      await show(
+        tester,
+        size: const Size(1240, 960),
+        proxyDashboard: (page: proxyPages(pages), open: null),
+      );
+      final airport = find.byKey(const ValueKey('nav-site-/jichang'));
+      final profiles = find.byKey(const ValueKey('nav-profiles'));
+      expect(
+        tester.getTopLeft(profiles).dy,
+        greaterThan(tester.getTopLeft(airport).dy),
+      );
+      await tester.tap(profiles);
+      await tester.pumpAndSettle();
+      expect(find.text('页面 profiles'), findsOneWidget);
+      expect(controller.preferences.get('lastHomeTab'), 'profiles');
+      await tester.tap(find.text('设置').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('翻墙优先'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(profiles).dy,
+        lessThan(tester.getTopLeft(airport).dy),
+      );
+      expect(find.text('原生工具'), findsOneWidget);
+      expect(controller.preferences.get('lastProxyHomeTab'), isNull);
+      expect(find.byKey(const ValueKey('nav-requests')), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
     'mode preview switches in place and keeps separate tab memories',
     (tester) async {
       final pages = ValueNotifier(normalPages);
@@ -798,7 +837,7 @@ void main() {
       tester.view.physicalSize = const Size(900, 844);
       await tester.pumpAndSettle();
       final proxy = find.byKey(const ValueKey('nav-proxy'));
-      expect(tester.getSemantics(proxy).label, '翻墙');
+      expect(tester.getSemantics(proxy).label, '仪表盘');
       expect(tester.getSemantics(proxy).value, isEmpty);
       expect(
         tester.getSize(find.descendant(of: proxy, matching: cat)),
@@ -808,6 +847,10 @@ void main() {
         find.descendant(of: proxy, matching: find.byType(Badge)),
         findsNothing,
       );
+      expect(find.text('资源'), findsOneWidget);
+      expect(find.text('翻墙'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nav-profiles')), findsOneWidget);
+      expect(find.byKey(const ValueKey('nav-requests')), findsOneWidget);
       final airport = find.byKey(const ValueKey('nav-site-/jichang'));
       expect(
         tester.getTopLeft(proxy).dy,
@@ -820,7 +863,7 @@ void main() {
         of: proxy,
         matching: find.byType(Tooltip),
       );
-      expect(tester.widget<Tooltip>(tooltip).message, '翻墙');
+      expect(tester.widget<Tooltip>(tooltip).message, '仪表盘');
       await tester.tap(find.byKey(const ValueKey('nav-library')));
       await tester.pumpAndSettle();
       final library = tester.state(find.byType(AppLibraryPage));

@@ -110,10 +110,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final toggle in ['收起侧边栏', '展开侧边栏']) {
-        expect(
-          find.byKey(const ValueKey('nav-group-applications')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('nav-applications')), findsOneWidget);
         expect(find.byKey(const ValueKey('nav-site-/vps')), findsOneWidget);
         expect(find.byKey(const ValueKey('nav-site-/jichang')), findsOneWidget);
         for (final group in ['reading', 'technology']) {

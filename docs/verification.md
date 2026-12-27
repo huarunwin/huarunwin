@@ -1,5 +1,33 @@
 # 验证记录
 
+## 2026-12-28 FlClash 嵌入边界修复与门禁
+
+Fork `huarunwin` 分支已推送[适配提交 36440ce9](https://github.com/huarunwin/FlClash/commit/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095)（上游基准 `3bd22c49`、Concord `75f4014f`、Prism UI `c661c804` 均未变化），主仓已同步子模块指针、离线许可、适配规范与 `AGENTS.md` 嵌入红线。
+
+- 静态检查与门禁：`python3 tool/ci/check_flclash.py`、`python3 -m unittest discover -s tool/ci -p "test_*.py"`（51 项）、`git diff --check`、Fork 的 `bash tool/check_changed.sh`（生成文件、格式、注释密度与静态分析 4 项）以及主仓 `fvm flutter analyze` 均通过。
+- 单元测试（因本机 Go 版本与 Concord 要求不同，测试期间临时禁用 `setup.build_assets` 并在结束后还原 `pubspec.yaml` 与 `pubspec.lock`）：主仓 `test/embedded_proxy_test.dart` 与 `test/android_navigation_test.dart` 共 28 项全部通过（含新增的合并设置页 `MediaQuery.textScaler` 隔离测试）；Fork 的 `test/core/desktop/lifecycle_test.dart`、`test/core/service_test.dart`、`test/core/lib_test.dart`、`test/common/tray_lifecycle_test.dart`、`test/providers/system_action_test.dart`、`test/providers/store_action_test.dart`、`test/views/general_config_test.dart`、`test/views/tools_test.dart`、`test/manager/window_manager_test.dart`、`test/lint/agent_doc_names_test.dart` 及 `test/embedded_test.dart` 新增的 3 项用例（`AppPath` 延迟重绑、隐藏更新下载测试/窗口模糊/静默启动、`handleModuleExit` 不关闭宿主窗口或调用 `forceExit`）全部通过。`test/embedded_test.dart` 原有的 `dashboard shortcuts follow the embedded navigation mode` 仍因 `initProvider == false` 时的卡片加载动画在 `pumpAndSettle` 超时，未在本次修改。
+- 本次未在真机或 Windows/Linux/macOS 实机构建并验证真实网络接管、托盘清理或自更新流程，具体发布构建交由 GitHub Actions。
+
+## 2026-12-27 FlClash 维护与 Android JNI
+
+主仓原来的 9 个 JNI 文件共 663 行，与固定 Fork `5c53ed57` 的 `android/core/jni` 逐字节一致，已移除主仓副本。上游基准、适配提交、Concord 和 Prism UI 指针均未变化。固定版本与离线许可检查、Python 语法检查和差异空白检查通过。用上游 v0.9.7 标签提交 `d488ab61` 与现行基准反向比较生成报告，双方适配重叠路径为零，JNI 和依赖指针无变化。候选与基准不同按预期返回非零，未合入代码。浅克隆中的提交列表可能不完整。
+
+使用 `tool/build_proxy_android.py` 分别构建 arm64-v8a、armeabi-v7a、x86_64，均从 Fork 编译 JNI，内核清单和三个架构的动态库 16 KiB 对齐检查通过。Cargo 1.100 同时查询多个目标的元数据时崩溃，改为逐目标查询并按包标识去重后，`tool/package_proxy_sources.py` 完成归档。共收录 607 个 Cargo 和 54 个 Go 依赖源码包，核对了 `SHA256SUMS` 的全部 666 项及 FlClash 内嵌归档中 9 个 JNI 文件的内容。
+
+本次未运行自动化测试，未组装或安装 APK，未从无 Git 元数据的源码 ZIP 进行完整构建，也未发布。macOS 调试会话热更新成功，未改动 Dart 界面或代理业务。
+
+## 2026-12-27 宽屏发现与应用类型筛选
+
+macOS 调试版热更新成功。翻墙优先模式下，侧栏“发现”只有一个入口。已确认“应用”位于“平台”左侧，菜单含全部及五种类型。选择服务端后隐藏客户端条件，切到流量统计再返回仍显示服务端，选回全部后恢复五项筛选。已更新导航、窗口宽度切换及平台偏好相关用例，`fvm dart analyze lib test` 通过。按项目约定未运行自动化测试。
+
+## 2026-12-27 桌面 FlClash 接入与宽屏分组
+
+主仓 `main` 本地工作区使用[适配提交 5c53ed57](https://github.com/huarunwin/FlClash/commit/5c53ed57901c28a70c1c3a1b16e58ee100087806)，已核对远端适配分支、主仓子模块指针及离线许可。主仓 `fvm dart analyze lib test/android_navigation_test.dart`、Fork 主包及 setup_hooks 静态分析通过。Helper 在 macOS 使用 Rust 1.100.0 和嵌入身份通过 `cargo check --locked`。本机默认的旧 Rust 不符合最低版本，嵌入构建已为 Helper 单独指定版本。
+
+在 macOS arm64 使用 `fvm flutter run -d macos --debug --dart-define=DEVELOPER=true` 构建并运行。已确认应用内的 FlClashCore 和 tsnet 库、签名完整性及内核通信，查看常规模式和翻墙优先的侧栏分组、仪表盘、设置及流量统计。切换模式时设置页保留，窗口调整后的代码热更新成功。开发者构建限制系统接管；未导入真实订阅、接管系统网络或验证 TUN、登录项、快捷键、托盘退出、更新安装和异常恢复。
+
+按项目约定未运行自动化测试。本轮未在 Windows、Linux、Intel Mac 和 Android 上构建运行，未制作发行包。Windows 回环豁免工具保留固定上游版本，正式发布前仍需核实再分发许可。
+
 ## 2026-12-27 固定双导航所需的 FlClash 适配提交
 
 Fork 的 [桌面构建钩子](https://github.com/huarunwin/FlClash/commit/7565db5) 和 [嵌入导航接口](https://github.com/huarunwin/FlClash/commit/0e55bcd24ecb4d084a5810789e67f5450cc9a30b) 已推送到 `huarunwin` 分支。上游、Concord 和 Prism UI 基准未变。主仓同步子模块指针、离线许可和适配清单后，`python3 tool/ci/check_flclash.py` 通过。此前记录中的未提交状态仅适用于当时的工作区。

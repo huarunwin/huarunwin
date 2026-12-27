@@ -18,9 +18,9 @@ import tarfile
 import tempfile
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[1]
-REV = "75f4014f32e149732979cf167485820199263400"
-URL = f"https://codeload.github.com/concord-net/concord/tar.gz/{REV}"
+from ci.check_flclash import CONCORD, JNI, ROOT, verify_build_inputs
+
+URL = f"https://codeload.github.com/concord-net/concord/tar.gz/{CONCORD}"
 SHA256 = "77dce45b5015edd70fdeb62511e36641fb21ece9098a469c989c13e1458c433f"
 # Mozilla CA extract used by the pinned FlClash release workflow.
 CA_BUNDLE = ROOT / "assets/proxy/ca-certificates.crt"
@@ -58,8 +58,8 @@ def download_verified(archive: Path, url: str, sha256: str) -> Path:
 
 def sources(cache: Path) -> Path:
     """Only extract the verified upstream source archive, including its lockfiles."""
-    archive = download_verified(cache / f"concord-{REV}.tar.gz", URL, SHA256)
-    directory = cache / f"concord-{REV}"
+    archive = download_verified(cache / f"concord-{CONCORD}.tar.gz", URL, SHA256)
+    directory = cache / f"concord-{CONCORD}"
     # A temporary cache may lose individual files while keeping its directory
     # tree. Check the actual sources on reuse and repair incomplete extractions.
     if directory.is_symlink():
@@ -156,7 +156,7 @@ def build(cache: Path, core: Path, ndk: Path, abi: str) -> None:
         f"--remap-path-prefix={cache}=/build",
     ])
     subprocess.run(["cargo", "build", "--release", "--locked", "--target", target],
-                   cwd=ROOT / "android/proxy/jni", env=env, check=True)
+                   cwd=JNI, env=env, check=True)
     output = OUTPUT / "jniLibs" / abi
     output.mkdir(parents=True, exist_ok=True)
     for path in (dist / LIBRARIES[0], dist / LIBRARIES[1], cargo_target / target / "release" / LIBRARIES[2]):
@@ -173,6 +173,7 @@ def main():
     parser.add_argument("--abi", choices=TARGETS, action="append", help="Repeat or omit for all three")
     parser.add_argument("--cache", type=Path, default=OUTPUT / "native")
     args = parser.parse_args()
+    verify_build_inputs(allow_archive=True)
     cache = args.cache.resolve()
     ndk = (Path(os.environ["ANDROID_HOME"]) / "ndk" / NDK).resolve()
     if not (ndk / "source.properties").is_file():

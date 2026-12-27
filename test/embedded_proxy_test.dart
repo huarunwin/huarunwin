@@ -4,7 +4,15 @@ import 'package:fl_clash/common/embedding.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/embedded.dart';
 import 'package:fl_clash/providers/http.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:huarunwin/data/models.dart';
+import 'package:huarunwin/data/repository.dart';
+import 'package:huarunwin/main.dart';
+import 'package:huarunwin/services/app_controller.dart';
+import 'package:huarunwin/services/downloads.dart';
+import 'package:huarunwin/ui/navigation_mode.dart';
+import 'package:huarunwin/ui/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -99,4 +107,74 @@ void main() {
     expect(store.getString('host.value'), 'keep');
     expect(exits, 1);
   });
+
+  testWidgets(
+    'combined settings isolate host textScaler from FlClash scaling',
+    (tester) async {
+      final folder = Directory.systemTemp.createTempSync('huarun-scaler-test');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      SharedPreferences.setMockInitialValues({
+        'catalogPlatform': '全部',
+        'navigationMode': HomeNavigationMode.proxyFirst.name,
+        'lastProxyHomeTab': 'settings',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final repository = CatalogRepository(folder);
+      addTearDown(() => repository.client.close(force: true));
+      final controller = AppController(repository, prefs)
+        ..snapshot = CatalogSnapshot(const [], DateTime.now());
+      addTearDown(controller.dispose);
+      final downloads = DownloadManager(folder);
+      addTearDown(downloads.dispose);
+
+      double? hostSettingsScale;
+      double? proxyToolsScale;
+      final proxyPage = Builder(
+        builder: (context) {
+          final tabs = EmbeddedNavigation.maybeOf(context)?.tabs;
+          if (tabs == null) return const SizedBox.shrink();
+          return MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.4)),
+            child: Builder(
+              builder: (proxyContext) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  tabs.onItems(const [PageLabel.dashboard, PageLabel.tools]);
+                });
+                return EmbeddedRoot(
+                  child: tabs.settingsBuilder(
+                    proxyContext,
+                    Builder(
+                      builder: (toolsContext) {
+                        proxyToolsScale = MediaQuery.textScalerOf(toolsContext)
+                            .scale(10);
+                        return const Text('FlClash Tools');
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      );
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        HuarunApp(
+          controller: controller,
+          downloads: downloads,
+          proxyDashboard: (page: proxyPage, open: null),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final settingsElement = tester.element(find.byType(SettingsPage));
+      hostSettingsScale = MediaQuery.textScalerOf(settingsElement).scale(10);
+      expect(hostSettingsScale, closeTo(10.0, 0.01));
+      expect(proxyToolsScale, closeTo(14.0, 0.01));
+    },
+  );
 }

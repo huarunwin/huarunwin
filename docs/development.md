@@ -1,6 +1,6 @@
 # 运行与构建
 
-文中的命令和源码路径以仓库根目录为基准。首次检出可用 `git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git`。已有工作区在切换提交或拉取更新后，先保存子模块内的本地改动，再按下方命令同步。各平台都需要固定提交中的 `fl_clash` 和 `plugins/prism_ui`。桌面构建通过 Flutter 钩子编译 Concord、Helper 和原生插件，需要 Rustup 和 Go 1.27.3。Concord 使用宿主提供的证书包。Windows 的额外工具和路径配置见[发布与许可](releasing.md#github-actions-自动打包)。日常构建不使用 `--remote`。
+文中的命令和源码路径以仓库根目录为基准。首次检出可用 `git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git`。已有工作区在切换提交或拉取更新后，先保存子模块内的本地改动，再按下方命令同步。各平台都需要固定提交中的 `fl_clash` 和 `plugins/prism_ui`。Android 和桌面构建都需要 FlClash 原生插件。桌面构建通过 Flutter 钩子编译 Concord、Helper 和原生插件，需要 Rustup、Rust 1.100.0、原生插件指定的 Rust 1.99.0 和 Go 1.27.3，Concord 使用宿主提供的证书包，Windows 的额外工具和路径配置见[发布与许可](releasing.md#github-actions-自动打包)。iOS 跳过桌面内核。日常构建不使用 `--remote`。
 
 版本固定在 `.fvmrc`，与[代理仪表盘方案](proxy-dashboard.md)选定的 FlClash 构建基准一致。Flutter 3.50.3 随附 Dart 3.14.3。Material 组件及本地化委托统一从 [material_ui](https://pub.dev/packages/material_ui) 导入。依赖源与 CI、锁文件保持一致。
 
@@ -10,10 +10,16 @@ git submodule update --init --recursive
 export PUB_HOSTED_URL=https://pub.flutter-io.cn
 fvm use 3.50.3
 fvm flutter pub get
-fvm flutter run -d macos
+fvm flutter run -d macos --dart-define=DEVELOPER=true
 fvm flutter build macos --release
 fvm flutter build ios --simulator --no-codesign
 ```
+
+## 桌面嵌入版
+
+Flutter 的 setup 钩子按目标架构生成内核、tsnet 库及 Windows／Linux 的代理助手。输出位于子模块的 `libclash/embedded-<平台>-<架构>/`，由 `current` 指向同次构建。macOS 的 `macos/embed_concord.sh` 按 Xcode 要求的架构合并、签名。Windows 和 Linux 通过 CMake 3.19 或更高版本读取清单并校验内核摘要。Windows x64 需要 MinGW GCC 和 NASM，ARM64 需要支持 aarch64 的 LLVM-MinGW。Linux 需要 GTK、libsecret 的开发文件和 C 编译器。
+
+在开发机查看页面使用 `fvm flutter run -d macos --dart-define=DEVELOPER=true`，其他桌面平台替换设备参数。该模式保留真实内核和界面，限制系统代理、TUN 与登录项变更。普通构建的接管与退出行为需在隔离环境另行验证。
 
 ## Android
 
@@ -35,11 +41,13 @@ Android 使用 Gradle 9.8.0、AGP 9.4.1、内置 Kotlin、新版 DSL 和 Java/Ko
 
 Android 默认包含[代理仪表盘](proxy-dashboard.md)。宿主 Gradle 导入 Fork 的 `common`、`core`、`service` 和应用 Kotlin 源目录，使用预构建的 Concord 和 JNI，避免重复编译。Concord 使用 Rust 1.100.0。Flutter 构建钩子按 `plugins/native/rust/rust-toolchain.toml` 使用 Rust 1.99.0 编译 `libnative.so`。不要用全局工具链覆盖两个项目各自的版本。
 
+Android 构建与源码打包共用 `third_party/FlClash/android/core/jni/`，包括 Cargo 清单、锁文件和 Rust 源码。Git 工作区在编译前会自动核对主仓子模块指针、Fork 检出、Concord 和 Prism UI 的固定提交及离线许可。可先执行 `python3 tool/ci/check_flclash.py`。遇到版本不符时先保留本地改动并检查子模块状态，升级步骤见[适配规范](flclash-adaptation.md#升级与验收)。
+
 首次构建会下载校验固定的 Concord 源码，按锁文件构建 Rust、Go 和 JNI。输出位于 `build/proxy/jniLibs/<ABI>/`。只调试某个架构时可用 `python3 tool/build_proxy_android.py --abi arm64-v8a`，搭配 `fvm flutter build apk --debug --target-platform android-arm64 --split-per-abi`。另两组分别为 `armeabi-v7a` 与 `android-arm`、`x86_64` 与 `android-x64`。缺少所选架构的任一库时 Gradle 会中止构建。完整 APK 和流水线需要三个架构。执行 `fvm flutter clean` 或更新内核、JNI、工具链后重新构建，可用 `--cache` 指定独立的原生构建缓存。再次运行会根据已校验的归档恢复缺失或不一致的内核源文件。不要在缓存目录手动修改源码。Rust、JNI 及 ARMv7 的 Go 链接步骤均要求与 16 KiB 内存页兼容。ARMv7 使用生成的 NDK 编译器包装脚本，链接参数在上游生成构建摘要前生效。
 
 内核构建脚本按固定 SHA-256 核对 `assets/proxy/ca-certificates.crt`，把它写入临时解压的 Concord 源码目录，保留子模块原始占位文件。Flutter 的代理请求使用同一份证书包和独立的 `SecurityContext`。更新上游基准时对照 Fork 的 `.github/workflows/build.yaml` 中的 `CA_BUNDLE` 和 `CA_BUNDLE_SHA256`，同步证书文件、构建摘要和许可说明，再重建全部架构。发布校验同时核对 APK 中的 Flutter 资源和内核二进制，旧内核缺少该证书包时必须重新构建。
 
-同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。GitHub 自动生成的客户端 ZIP 不含子模块内容。用 ZIP 构建时，将配套源码包内 `FlClash-*.tar.gz` 的顶层目录内容解压到 `third_party/FlClash/`，再分别将 `prism_ui-*.tar.gz` 和 `concord-*.tar.gz` 去掉顶层目录后解压到其 `plugins/prism_ui/` 和 `concord/`，跳过上面的 Git 命令。Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。在已同步子模块的 Git 工作区生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
+同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。GitHub 自动生成的客户端 ZIP 不含子模块内容。用 ZIP 构建时，将配套源码包内 `FlClash-*.tar.gz` 的顶层目录内容解压到 `third_party/FlClash/`，再分别将 `prism_ui-*.tar.gz` 和 `concord-*.tar.gz` 去掉顶层目录后解压到其 `plugins/prism_ui/` 和 `concord/`，跳过上面的 Git 命令。无 Git 元数据时，Android 构建脚本核对 JNI 必要文件、离线声明和下载摘要，无法从 Git 确认提交，须使用同一次发布的配套归档。Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。在已同步子模块的 Git 工作区生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
 
 单独核对嵌入版存储位置和原生库加载时，在隔离的测试设备上安装 Debug 应用和同一次构建的 `:app:assembleDebugAndroidTest` 测试包，执行以下命令。用例核对 Android 模块目录、偏好前缀及 JNI 加载，不发起代理连接。
 
@@ -85,7 +93,7 @@ Linux 发布目标为 amd64（x86_64），CI 在 Ubuntu 24.04 上构建 Flutter 
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev
 fvm flutter pub get
 fvm flutter config --enable-linux-desktop
 fvm flutter run -d linux

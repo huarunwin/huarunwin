@@ -5,6 +5,20 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  var proxyWindowReady = false
+
+  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard proxyWindowReady else { return super.applicationShouldTerminate(sender) }
+    NotificationCenter.default.post(name: Notification.Name("FlClashApplicationShouldTerminate"), object: nil)
+    return .terminateCancel
+  }
+
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows visible: Bool) -> Bool {
+    guard proxyWindowReady else { return true }
+    NotificationCenter.default.post(name: Notification.Name("FlClashApplicationReopen"), object: nil)
+    return false
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }

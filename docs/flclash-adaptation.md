@@ -8,6 +8,14 @@
 - **上游新增功能必须先征询用户。** 即使计划原样保留、默认关闭、没有新页面或可以无冲突合并，也要逐项说明、取得明确答复并记录，再按决定接入。既往的完整保留要求不代表对未来功能的预先同意。
 - 任何新增裁剪、禁用、降级或行为变更都需说明理由、影响和替代方案，取得用户明确同意并更新本文。现存差异、测试设置、待验证项及提案均不自动成为长期例外。
 
+## 维护策略
+
+日常升级以 [FlClash 正式 Release](https://github.com/concord-net/FlClash/releases) 为候选，核对发布说明和标签实际指向的提交。Fork 的 `main` 只作上游镜像，镜像前进不会自动改变客户端版本。当前基准 `3bd22c49` 比 v0.9.7 标签 `d488ab61` 多两次网站相关提交，客户端、JNI 和依赖指针相同，保留现有基准。
+
+- 新的宿主适配优先放在 Fork 的 `lib/embedded.dart`、`lib/common/embedding.dart` 和独立构建钩子中。主仓通过 `lib/integrations/flclash/proxy_tab.dart` 接入。升级时重点复核启动与退出、偏好和数据库、导航、VPN 服务及桌面助手。
+- Android 编译和源码打包直接读取 Fork 的 `android/core/jni` 和其中的锁文件。主仓不再保留 JNI 副本。升级时同时检查 JNI 与 Concord 接口、工具链、各架构构建以及对应源码包。
+- `tool/ci/check_flclash.py` 集中记录 Concord 和 Prism UI 提交，分别与 Fork 的子模块指针核对。依赖更新时重新核对来源、许可、归档摘要和离线声明。Concord 源码包摘要位于 `tool/build_proxy_android.py`，Prism UI 源码包摘要位于 `tool/package_proxy_sources.py`。
+
 ## 上游新功能确认流程
 
 1. **先比较版本。** 在合入适配分支前，比较已确认的上游基准与候选提交。结合发布说明、提交和源码，检查页面、条件入口、配置字段、默认值、权限、网络请求、后台任务以及 Concord 等依赖引入的能力。标明适用平台。仅修复缺陷、重构或调整构建，且没有新增能力或其他行为变化时，按普通维护处理。
@@ -24,6 +32,15 @@
 | 当前基准之后 | 尚未登记候选功能 | — | — | — |
 
 ## 宿主适配决定
+
+### 桌面与宽屏
+
+2026-12-27 补充，2026-12-28 推进至适配提交 `36440ce9`。沿用同一上游基准，未更新 Concord 或 Prism UI。用户确认桌面接入和宽屏两组导航。宽屏常规模式和翻墙优先都直接展示原生可用页签，工具由设置承接，仪表盘只保留原版操作。窄屏继续沿用下文的两种模式。下表中 Android VPN、最近任务和最小化约定只适用于 Android。
+
+- `lib/embedded.dart`、`lib/bootstrap.dart` 接受桌面会话并沿用模块作用域。锁冲突只让模块退出，用户可重试。主程序正常退出或更新交接时通过原有退出流程清理系统代理和内核。
+- `lib/application.dart`、`lib/common/window.dart` 和 `lib/manager/window_manager.dart` 复用宿主窗口和标题栏。代理运行中按最小化选项处理关窗，未运行时走退出流程。保留托盘、登录项与快捷键。嵌入版不主动覆盖独立版的协议注册，不应用 `sidebarBlur` 窗口模糊，不执行 `silentLaunch` 隐藏宿主窗口（相应开关在嵌入版隐藏），并在开发者模式隐藏独立版更新下载测试。
+- 2026-12-28 补充桌面模块边界修复：区分「退出整个宿主应用（`handleExit`）」与「仅关闭/清理代理模块（`handleModuleExit`）」，开发者模式清理数据走 `handleModuleExit` 而不关闭宿主窗口或调用 `forceExit()`；桌面 `CoreService` 增加可重连的 `detach()`，`AppTray` 增加 `reset()` 与 macOS 模块关闭隐藏，确保同进程可重新打开代理；Linux 开机等待逻辑改用 `activeHelperSocket`；`AppPath` 改为按当前 `isEmbedded` 动态重绑；主仓合并设置页显式隔离宿主 `MediaQuery.textScaler`。
+- `plugins/setup/setup_hooks` 按平台和架构隔离产物。Windows、Linux 使用 `services/helper/embedded-names.txt` 指定的服务、注册表及套接字身份，仍由原版助手校验内核。宿主安装助手不参与网络接管。Windows 回环豁免按用户决定沿用原工具，正式发布前需单独核实许可。
 
 2026-12-27 用户确认以下八项调整，仅适用于 Android 嵌入版。独立版沿用上游行为。后续上游新增功能仍须另行确认。
 
@@ -61,6 +78,10 @@
 - 由 Fork 维护 FlClash 的 Riverpod 容器、Drift 数据库与迁移、配置与资源、内核、VPN 服务、生命周期、后台调度、统计和全部代理子页面。原样引用 Concord，禁止改写内核行为或丢弃上游支持的配置。Android 服务、通知、授权和停止请求由同一套状态机管理。
 - 宿主只负责一次应用启动。嵌入入口不得直接调用独立应用的 `main()`、`runApp` 或退出宿主。限制 HTTP 覆盖、错误处理、数据库和偏好的作用域。代理功能不能擅自替换应用目录、下载和更新的网络策略。切换 Tab、窗口或主题不得重启内核或重复创建容器。
 - 嵌入版作为全新模块交付。宿主不再维护第二套代理实现，不读取、合并或删除旧华润赢代理数据。系统权限确认和后续升级沿用 FlClash 流程。
+- **进程与窗口所有权红线**：明确区分「退出整个宿主」与「仅关闭/重置代理模块」。清理代理数据、启动恢复页退出等模块级操作不得关闭宿主窗口或调用 `exit(0)` / `forceExit()`；宿主统一拥有窗口显隐、标题栏与系统材质（如 `sidebarBlur`、`silentLaunch`），代理模块不得越权修改宿主窗口。
+- **命名与独立版入口红线**：Fork `lib/` 中除 `lib/common/constant.dart` 外禁止裸用上游静态 helper 常量（`appHelperService`、`helperServiceKey`、`helperPortKey`、`helperSocketPath`、`helperUnitPath`），必须统一使用 `activeHelper*`。嵌入模式禁用所有独立版更新与更新测试入口（含开发者模式下的 `selfUpdateAsset`）。
+- **单例延迟绑定与可重开红线**：任何依赖 `isEmbedded` 的路径、偏好或全局单例（如 `AppPath`）不得在构造期固化嵌入状态；所有支持模块退出重开的平台，其核心会话（`CoreLib` / `CoreService`）、托盘（`AppTray`）和数据库句柄均须支持对称的 `detach` / 重置，不得使用不可逆的一次性关闭状态。
+- **双框架 UI 隔离红线**：反向嵌入 `PrismApp` 内的宿主导航栏与合并设置页，除 `Localizations` 外必须显式隔离宿主 `MediaQuery.textScaler`，避免 FlClash 字体缩放污染宿主界面；新增响应式页面时按内容区实际可用宽度核对布局。
 
 ## Android 导航与弹层规则
 
@@ -78,6 +99,8 @@
 核对手机竖横屏、键盘开合、手势与三键导航、跨越 900 dp、通知切换、后台恢复及冷启动。这里列的是验收要求，实际验证范围见[验证记录](verification.md)。
 
 ## 适配差异清单
+
+2026-12-27 桌面扩展后的 [Fork 提交](https://github.com/huarunwin/FlClash/commit/5c53ed57901c28a70c1c3a1b16e58ee100087806) 相对上游共修改 98 个文件，新增 1987 行、删除 350 行。按 Git 的重命名识别统计，排除 9 个测试相关文件、17 个多语言及生成文件和 4 个纯移动资源后，剩余 68 个文件，新增 1412 行、删除 328 行。其中 5 个新文件共 541 行，63 个原有文件新增 871 行、删除 328 行。统计不含主仓接入代码。最新变动见[桌面与宽屏](#桌面与宽屏)，下文保留 Android 阶段记录。
 
 2026-12-27 双导航改动已纳入下列固定版本（GPL-3.0-only）。Fork 的 `lib/views/dashboard/dashboard.dart` 根据宿主是否提供原生页签选择快捷操作或原版编辑按钮。`lib/common/embedding.dart` 和 `lib/embedded.dart` 公开可选页签接口，`lib/pages/home.dart` 根据手机或宽屏导航项按需创建页面、同步当前页并处理入口失效，`lib/views/tools.dart` 将其余工具分组交给宿主设置页。主仓在 `lib/ui/home.dart` 组合导航和发现目录，`lib/integrations/flclash/proxy_tab.dart` 传递页签及设置构建器。启动中或模块不可用时，宿主设置仍可独立打开。独立版入口、Concord 和 Prism UI 未改动。
 
@@ -100,14 +123,22 @@
 | Android 入口 · `Components.kt`、`NotificationModule.kt`、`LinkPlugin.kt` | 开放 `FlClashApplication` 和 `MainActivity` 供宿主继承，通知回到宿主代理页，快捷操作定位宿主组件，代理插件只处理支持的三种 `install-config` 链接 | 核对冷启动、通知、快捷开关、开机恢复、链接导入与宿主 APK 接收 |
 | 构建与资源 · `android/core/build.gradle.kts`、`plugins/`、`lib/common/embedding.dart` | 子模块改用 HTTPS 地址，快捷操作图标和颜色资源移至 Android 共用模块。宿主负责内核构建接入，调整字体、图标、着色器和地理数据的资源路径。嵌入版原生钩子跳过 iOS，桌面构建用 `plugins/setup/setup_hooks/lib/src/embedded.dart` 校验宿主证书包摘要，在独立工作目录准备含该证书包的 Concord 副本，保留原始子模块 | 核对内核版本、构建特性、原生库、资源及许可。保留 Fork 独立构建能力 |
 
-[查看本次 Fork 全部文件差异](https://github.com/huarunwin/FlClash/compare/3bd22c49e67c1ae805a6278d102bd317435ad844...0e55bcd24ecb4d084a5810789e67f5450cc9a30b)，包括嵌入与工具入口的测试改动。
+[查看本次 Fork 全部文件差异](https://github.com/huarunwin/FlClash/compare/3bd22c49e67c1ae805a6278d102bd317435ad844...36440ce9a3b6f8fd33fc7cfce899b3ff70be7095)，包括嵌入与工具入口的测试改动。
 
 本次保留 Concord 和 Prism UI 子模块指针、配置字段和存储格式、`recipe`、数据库结构、统计页面、WebDAV 业务和备份恢复页面。主题状态与系统退出动作适配嵌入模式。`lib/core/lib.dart` 增加可再次连接的停止入口，`lib/database/database.dart` 和 `lib/database/usage.dart` 仅增加退出后的句柄重置。运行结果还受启动、网络、存储和平台接入影响，实测范围见[分项进度与剩余差异](proxy-dashboard.md#分项进度与剩余差异)。真机测试包为避免端口冲突临时调整的端口和 VPN 开关仅属于该安装实例，不改变产品默认值。
 
 ## 升级与验收
 
-- 在主仓运行 `python3 tool/ci/check_flclash.py`。脚本核对本页唯一的完整比较链接、主仓暂存区的子模块指针、实际检出、工作区状态和离线许可的四个版本。完整检出还验证上游提交是适配提交的祖先。CI 在构建前执行此检查。Android 包另行比对版本文件与固定的 Fork 源文件。
-- 对已在子模块中获取的候选提交运行 `python3 tool/ci/check_flclash.py --candidate origin/main`，示例使用已同步的 Fork 镜像，也可替换为已获取的上游引用或提交号。与基准不同时，脚本输出提交、文件统计和与适配重叠的路径，返回非零，提示人工审核。脚本不会合并、判断功能是否新增或代替用户确认。
+- 在主仓运行 `python3 tool/ci/check_flclash.py`。脚本核对本页唯一的完整比较链接、主仓暂存区的子模块指针、实际检出、工作区状态、离线许可的四个版本，以及嵌入静态门禁（禁止在 `lib/common/constant.dart` 外裸用上游静态 helper 常量，核对 `assets/proxy/ca-certificates.crt` 与 Android/桌面构建脚本中的 CA 摘要一致）。完整检出还验证上游提交是适配提交的祖先。CI 在构建前执行此检查。Android 包另行比对版本文件与固定的 Fork 源文件。
+- 将下方占位符替换为已核对的正式版标签。仅获取候选版本，不切换工作树。浅克隆需先补齐比较所需的基准和提交历史。
+
+```sh
+tag='v<正式版本号>'
+git -C third_party/FlClash fetch --no-tags --no-recurse-submodules https://github.com/concord-net/FlClash.git "refs/tags/$tag:refs/tags/$tag"
+python3 tool/ci/check_flclash.py --candidate "refs/tags/$tag"
+```
+
+候选与基准不同时，脚本打印并保存 `build/proxy/flclash-review-<候选提交前12位>.txt`，以非零状态提醒审核。报告列出 `feat` 提交、变更日志新增行、Concord 与 Prism UI 指针变化、JNI 路径、与适配重叠的路径及提交和文件统计。文件重叠不代表必然冲突，未标记的功能和默认行为变化仍要人工核对。即使没有重叠也须审核。脚本不执行合并、推送或子模块更新。
 
 1. 记录上游、Fork 适配分支、Concord 和 Prism UI 的提交。按[上游新功能确认流程](#上游新功能确认流程)核对候选版本。获得所需确认并记录后，再将已核对的上游提交合入 `huarunwin`。若候选提交变化，补查新增差异。不改写已被主项目引用的历史。
 2. 从主仓执行 `git -C third_party/FlClash diff --submodule=short <上游提交> <适配提交>`，同时检查主仓代理入口、Android 清单、构建和资源。对每项新增差异记录上游行为、适配原因、影响范围、源码位置和验收方法。未获同意的偏差列入待修复项。
