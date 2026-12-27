@@ -1,6 +1,6 @@
 # 运行与构建
 
-文中的命令和源码路径以仓库根目录为基准。首次检出可用 `git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git`。已有工作区在切换提交或拉取更新后，先保存子模块内的本地改动，再按下方命令同步。各平台都需要固定提交中的 `fl_clash` 和 `plugins/prism_ui`。宿主使用嵌入构建选项跳过独立桌面内核，仅在 Android 上编译 FlClash 原生插件。日常构建不使用 `--remote`。
+文中的命令和源码路径以仓库根目录为基准。首次检出可用 `git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git`。已有工作区在切换提交或拉取更新后，先保存子模块内的本地改动，再按下方命令同步。各平台都需要固定提交中的 `fl_clash` 和 `plugins/prism_ui`。桌面构建通过 Flutter 钩子编译 Concord、Helper 和原生插件，需要 Rustup 和 Go 1.27.3。Concord 使用宿主提供的证书包。Windows 的额外工具和路径配置见[发布与许可](releasing.md#github-actions-自动打包)。日常构建不使用 `--remote`。
 
 版本固定在 `.fvmrc`，与[代理仪表盘方案](proxy-dashboard.md)选定的 FlClash 构建基准一致。Flutter 3.50.3 随附 Dart 3.14.3。Material 组件及本地化委托统一从 [material_ui](https://pub.dev/packages/material_ui) 导入。依赖源与 CI、锁文件保持一致。
 

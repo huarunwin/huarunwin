@@ -66,6 +66,12 @@ jobs:
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
+      - &desktop-go
+        name: Set up Go for Concord
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.3'
+          cache: false
       - name: Analyze and test
         run: |
           python3 -m unittest discover -s tool/ci -p 'test_*.py'
@@ -107,6 +113,7 @@ jobs:
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
+      - *desktop-go
       - name: Build and package macOS DMG
         run: python3 tool/ci/build.py package ${{ matrix.arch }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -304,6 +311,9 @@ jobs:
         run: python tool/ci/build.py setup
       - name: Install dependencies
         run: python tool/ci/build.py deps
+      - *desktop-go
+      - name: Prepare Windows native build tools
+        run: ./tool/ci/setup_windows_core.ps1
       - name: Compile Windows application
         if: github.event_name == 'pull_request'
         run: flutter build windows --debug --no-pub
@@ -350,6 +360,7 @@ jobs:
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
+      - *desktop-go
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
