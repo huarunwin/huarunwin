@@ -8,15 +8,17 @@ environment:
 hooks:
   user_defines:
     setup:
-      embedded: true
+      embedded_ca: assets/proxy/ca-certificates.crt
     native:
-      android_only: true
+      embedded: true
 dependencies:
   fl_clash:
     path: third_party/FlClash
   flutter:
     sdk: flutter
   material_ui: ^1.14.0
+  prism_ui:
+    path: third_party/FlClash/plugins/prism_ui
   dio: ^5.11.1
   crypto: ^3.0.7
   html: ^0.15.6

@@ -1,5 +1,19 @@
 # 验证记录
 
+## 2026-12-27 固定双导航所需的 FlClash 适配提交
+
+Fork 的 [桌面构建钩子](https://github.com/huarunwin/FlClash/commit/7565db5) 和 [嵌入导航接口](https://github.com/huarunwin/FlClash/commit/0e55bcd24ecb4d084a5810789e67f5450cc9a30b) 已推送到 `huarunwin` 分支。上游、Concord 和 Prism UI 基准未变。主仓同步子模块指针、离线许可和适配清单后，`python3 tool/ci/check_flclash.py` 通过。此前记录中的未提交状态仅适用于当时的工作区。
+
+主仓和 Fork 主包静态分析通过，构建钩子包静态分析通过。原生插件单独分析仍有一条已有的订阅未取消提示。格式、差异空白及 Fork 注释比例检查通过。此次提交前未运行自动化测试，也未重新构建各平台安装包。
+
+## 2026-12-27 Android 仪表盘初始顺序与 FlClash 许可入口
+
+[适配提交 22fa7783](https://github.com/huarunwin/FlClash/commit/22fa7783d7d1e97f260b8c343b4584d4998cdcfa) 调整新建配置的卡片顺序，移除嵌入版工具中的关于入口和空分组，将开发者模式的五次点按操作移至「常规」底部的版本号。宿主软件许可中的 FlClash 详情增加原项目和适配分支链接，离线声明补充图标设计署名。上游、Concord 与 Prism UI 基准未变。
+
+Fork 执行代码生成，`bash tool/check_changed.sh` 的生成文件、格式、注释密度和静态分析四项检查通过。主仓对许可页、入口和代理接入文件的静态分析、`python3 tool/ci/check_flclash.py` 和差异空白检查通过。补充新旧布局、工具入口和五次点按的回归用例。按项目约定未运行自动化测试。
+
+Flutter 未连上热更新会话。Android ARM64 Debug 包构建成功，核对独立调试包的应用身份、签名、修改后的 Dart 源码与许可资源，确认该包没有运行中的服务后保留数据覆盖安装。安装后 APK 摘要与构建产物一致，正式版安装路径未变。系统接受打开代理的请求，调试进程在运行。手机处于息屏状态，未目视核对界面、点按或外链跳转，未清除配置验证首次布局。
+
 ## 2026-12-27 Android 网页登录自动填充
 
 核对固定版本的 Flutter、WebView 插件和 Android 的表单自动填充机制。沿用系统的填充和保存流程，补充 HTTPS 登录表单的字段语义。新增 Android 成功加载、HTTP、加载失败及 macOS 平台隔离的用例。按项目约定未运行测试。Dart 静态分析、格式、脚本语法和差异空白检查通过。

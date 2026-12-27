@@ -3,14 +3,21 @@
 FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
+FlClash app icon design: June2 and Arue.
 Embedded adaptation, 2026-12-27, GPL-3.0-only
-https://github.com/huarunwin/FlClash/tree/03456a99b5358d0a6ea6aadf23623c433ad6d295
+https://github.com/huarunwin/FlClash/tree/0e55bcd24ecb4d084a5810789e67f5450cc9a30b
 Android embeds the FlClash dashboard, tools, storage, subscription management,
 network configuration, usage analysis and backup UI. Changes cover embedded
 startup, routing, preferences and file isolation, Android entry points and
 notifications, package assets and native build hooks. The host owns app updates.
 The embedded dashboard opens without the standalone disclaimer or its
-retyping prompt. Profiles, tools and edit actions stay visible in the header.
+retyping prompt. Regular mode adds profile and tool shortcuts beside Edit.
+Proxy-first mode keeps the original dashboard actions (2026-12-27).
+The embedded dashboard places network speed after profiles and proxy groups
+on first use. The host license page provides project links in place of the
+standalone About page. Tap the version in General five times for developer mode.
+The optional proxy-first layout exposes native destinations and combines
+the tools with host settings (embedded navigation changes, 2026-12-27).
 Host navigation is confined to the first route. The embedded scanner stops
 when hidden, and pending warnings and errors resume on return.
 Concord and Prism UI source revisions are pinned without code modifications.
@@ -21,6 +28,8 @@ The recent tasks setting explains its effect on the entire host app.
 Startup recovery is scoped to the embedded module. Its HTTP clients load
 additional trust roots without changing the host’s default trust settings.
 The Android build supplies the same Mozilla CA extract as the FlClash workflow.
+The embedded desktop build verifies the host CA bundle and stages it in a
+separate Concord workspace (build hook adaptation, 2026-12-27).
 Mozilla CA Certificate Store (MPL-2.0)
 https://curl.se/ca/cacert-2026-09-25.pem
 https://www.mozilla.org/MPL/2.0/
@@ -150,7 +159,9 @@ https://github.com/concord-net/concord/blob/75f4014f32e149732979cf16748582019926
 
 Prism UI — GNU GPL version 3
 https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f
-Used as a pinned dependency without source changes.
+Used as a pinned dependency without source changes. The host also uses the
+Prism UI sheet for airport announcements and its segmented control for
+discovery directories (2026-12-27).
 prism_ui contains code adapted from these projects, each under its own license as stated in the file headers:
 
 - lib/hct/: material_color_utilities, Copyright 2021 Google LLC, Apache License 2.0

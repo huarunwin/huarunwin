@@ -818,7 +818,7 @@ packages:
     source: hosted
     version: "6.5.4"
   prism_ui:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "third_party/FlClash/plugins/prism_ui"
       relative: true

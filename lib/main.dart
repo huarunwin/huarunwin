@@ -22,6 +22,7 @@ import 'ui/app_updates.dart';
 import 'ui/app_library_navigation.dart';
 import 'ui/android_incoming_apks.dart';
 import 'ui/mac_window.dart';
+import 'ui/sheet_host.dart';
 import 'ui/theme.dart';
 
 Stream<LicenseEntry> projectLicenses({required bool android}) async* {
@@ -219,7 +220,7 @@ class _HuarunAppState extends State<HuarunApp> {
         themeMode: widget.controller.themeMode,
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        localizationsDelegates: SheetHost.localizations,
         builder: (context, child) {
           Widget page = NotificationListener<ScrollStartNotification>(
             onNotification: (notification) {
@@ -241,7 +242,7 @@ class _HuarunAppState extends State<HuarunApp> {
               }
               return false;
             },
-            child: MacWindowInsets(child: child!),
+            child: MacWindowInsets(child: SheetHost(child: child!)),
           );
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
             page = AndroidIncomingApks(
