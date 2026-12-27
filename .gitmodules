@@ -1,0 +1,4 @@
+[submodule "third_party/FlClash"]
+	path = third_party/FlClash
+	url = https://github.com/huarunwin/FlClash.git
+	branch = huarunwin

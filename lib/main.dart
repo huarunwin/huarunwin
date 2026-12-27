@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/repository.dart';
+import 'integrations/flclash/proxy_tab.dart';
 import 'services/app_controller.dart';
 import 'services/download_locations.dart';
 import 'services/download_copies.dart';
@@ -21,9 +22,6 @@ import 'ui/app_updates.dart';
 import 'ui/app_library_navigation.dart';
 import 'ui/android_incoming_apks.dart';
 import 'ui/mac_window.dart';
-import 'ui/proxy_dashboard.dart';
-import 'ui/proxy/dashboard.dart';
-import 'services/proxy_controller.dart';
 import 'ui/theme.dart';
 
 Stream<LicenseEntry> projectLicenses({required bool android}) async* {
@@ -45,8 +43,8 @@ Stream<LicenseEntry> projectLicenses({required bool android}) async* {
     final apache = await rootBundle.loadString('assets/licenses/apksig.txt');
     yield LicenseEntryWithLineBreaks(
       const ['Gson'],
-      'Gson 2.11.0 · Copyright Google LLC · Apache License 2.0\n'
-      'https://github.com/google/gson/tree/gson-parent-2.11.0\n\n'
+      'Gson 2.14.0 · Copyright Google LLC · Apache License 2.0\n'
+      'https://github.com/google/gson/tree/gson-parent-2.14.0\n\n'
       '${apache.substring(apache.indexOf("Apache License\n"))}',
     );
   }
@@ -140,33 +138,11 @@ Future<void> main() async {
     foreground: Platform.isAndroid ? AndroidDownloadForeground() : null,
   );
   await downloads.restore();
-  final proxy = Platform.isAndroid ? ProxyController() : null;
-  if (proxy != null) unawaited(proxy.refreshState());
   runApp(
     HuarunApp(
       controller: controller,
       downloads: downloads,
-      proxyDashboard: proxy != null
-          ? (
-              page: AndroidProxyDashboard(
-                preferences: preferences,
-                controller: proxy,
-              ),
-              connected: proxy.connected,
-              open: proxy.openRequest,
-            )
-          : kDebugMode &&
-                const bool.fromEnvironment('HUARUNWIN_PROXY_PREVIEW') &&
-                !Platform.isIOS
-          ? (
-              page: ProxyDashboardView(
-                preferences: preferences,
-                cardBuilder: previewProxyCard,
-              ),
-              connected: null,
-              open: null,
-            )
-          : null,
+      proxyDashboard: createProxyTab(),
       onReady: (context) =>
           checkAppUpdate(context, manager: downloads, silent: true),
     ),

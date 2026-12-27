@@ -24,7 +24,8 @@
 ## 产品定位
 
 - 2026-12-27 确定[代理仪表盘实施方案](docs/proxy-dashboard.md)。以 Android 为先。接入后无侧栏的五项导航依次为发现、VPS、机场、代理、设置，应用库移至发现右上角并保留任务角标。900 dp 起保留侧栏应用库，在机场下方新增同级代理，设置与网站位置不变。iOS 暂保留现有规则。此目标取代下文旧的应用库位置及排除代理业务的约定。实施进度及现有行为分开记录。
-- 代理页以指定版本的 FlClash 仪表盘、平台可用卡片、编辑、动画和关联弹层为验收范围。保留华润赢导航、安装身份和更新体系。按固定版本接入兼容的第三方代码，核对传递依赖及资源许可。
+- 代理最终架构遵循[FlClash 嵌入规范](docs/proxy-dashboard.md#最终架构与维护规范)，目标是完整保留固定版本 FlClash Android 的全部代理功能。维护组织 Fork `huarunwin/FlClash` 的 `huarunwin` 适配分支，`main` 仅同步上游。主项目通过 `third_party/FlClash` 子模块固定已推送的适配提交，代理 Tab 作为嵌入入口。嵌入版是全新独立模块。首次启动使用 FlClash 默认值，不读取、转换、迁移或删除旧华润赢代理数据。嵌入版直接进入仪表盘，去掉免责声明、复述及对应工具入口，保留独立版原有声明和各项权限确认。保留 FlClash 自身的数据升级、导入和备份恢复，安装包更新由华润赢统一负责。保持 Concord 原版，不在宿主另行实现代理业务。保留华润赢导航、安装身份和更新体系。按固定版本接入兼容的第三方代码，核对传递依赖及资源许可。
+- **FlClash 默认全部保留。** 除[明确的产品差异与宿主职责](docs/proxy-dashboard.md#明确的产品差异与宿主职责)外，完整保留固定上游的 Android 功能、默认值、子操作、权限与信任确认、后台任务、异常恢复及数据行为，升级时新增功能同样适用。适配限于必要的宿主接口，任何新增裁剪、禁用、降级或行为变更须先说明原因、影响和替代方案并取得用户明确同意。现存差异和未验证项不构成例外。每次修改或同步上游时，核对并更新[适配差异清单](docs/proxy-dashboard.md#适配差异清单)、[分项进度与剩余差异](docs/proxy-dashboard.md#分项进度与剩余差异)和实际验证记录。
 - 后续需求沟通、界面设计、开发与测试默认基于 Android 平台；用户明确指定其他平台时再按对应平台处理。
 - 为 https://huarun.win/ 开发 Flutter 多端客户端，以网站公开内容为数据来源，为手机、平板和桌面重新设计界面。
 - 内容浏览是主要功能，Mac 应用下载与安装助手是平台增强能力。
@@ -48,7 +49,8 @@
 | [公共资源](https://github.com/huarunwin/huarunwin-hub) | `../huarunwin-hub` | 公开更新信息及后续公共资料 |
 | [阅读站](https://github.com/huarunwin/huarunwin.github.io) | `../huarunwin.github.io` | 公开静态阅读站（含同域 `/vps/` 分站），原 `huarunwin-static` 镜像已退役 |
 | 网站源码 | 独立检出的网站仓库，位置由开发者配置 | 理解静态 HTML 的生成方式、内容结构和下载入口 |
-| 视觉与版本参考 | [FlClash](https://github.com/chen08209/FlClash) | 参考当前视觉体系、跨端布局和 Flutter 版本 |
+| 代理上游与视觉参考 | [FlClash](https://github.com/concord-net/FlClash) | Android 代理功能基准、视觉体系、跨端布局和 Flutter 版本 |
+| 代理嵌入适配 | [组织 Fork](https://github.com/huarunwin/FlClash/tree/huarunwin) | `third_party/FlClash` 固定适配提交。首次检出与切换版本后按[运行与构建](docs/development.md)同步子模块 |
 | Android 重签参考 | [AppManager](https://github.com/MuntashirAkon/AppManager) | 参考 Android APK 重签与签名密钥管理设计 |
 | Android APK 修改参考 | [APKEditor](https://github.com/REAndroid/APKEditor)、[ARSCLib](https://github.com/REAndroid/ARSCLib) | 参考二进制 Manifest 与资源表编辑；直接依赖 ARSCLib 1.4.0（Apache-2.0），不手写二进制格式或全局替换包名字符串 |
 | Android 解包与重建参考 | [Apktool](https://github.com/iBotPeaches/Apktool) | 参考资源解包与重建思路，不在手机端内嵌其桌面命令行及 aapt 工具链 |

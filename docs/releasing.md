@@ -55,9 +55,9 @@ Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName
 
 ### Android 代理内核及对应源码
 
-`android-core` 在三个独立的 `macos-15` 作业中按架构构建 Concord、Go 模块和 FlClash JNI，采用[本地相同的脚本](../tool/build_proxy_android.py)和固定工具链。脚本检查上游归档 SHA-256、锁定版本、构建清单及 ELF 段对齐。Android 作业只下载本次运行的架构目录。签名后通过 `zipalign -c -P 16 4` 检查 APK 的 ZIP 对齐，再核对包中的 Flutter 引擎、应用和三个内核库是否齐全。检查包中所有原生库的实际 ELF 类型，使用 NDK 的 `llvm-readelf` 逐个核对所有 LOAD 段至少按 16 KiB 对齐，包括插件带入的库。另核对 VPN 服务权限及非导出设置，并将 GPL、第三方声明和隐私说明逐字节与本次源码对照。
+`android-core` 在三个独立的 `macos-15` 作业中按架构构建 Concord、Go 模块和 FlClash JNI，采用[本地相同的脚本](../tool/build_proxy_android.py)和固定工具链。脚本检查上游归档 SHA-256、锁定版本、构建清单及 ELF 段对齐。Android 作业递归检出子模块，下载本次运行的内核库，再由 Flutter 原生钩子编译 Fork 的 Rust 插件。签名后通过 `zipalign -c -P 16 4` 检查 APK 的 ZIP 对齐，再核对包中的 Flutter 引擎、应用、三个内核库、FlClash 原生插件及 SQLite是否齐全。检查包中所有原生库的实际 ELF 类型，使用 NDK 的 `llvm-readelf` 逐个核对所有 LOAD 段至少按 16 KiB 对齐，包括插件带入的库。另核对唯一声明 VPN 动作的服务为 `com.follow.clash.service.VpnService`、绑定权限及非导出设置，并将 GPL、第三方声明和隐私说明逐字节与本次源码对照。
 
-发布说明链接构建提交、对应的客户端源码 ZIP 以及同版本的 `*-proxy-source.tar.gz`。后者由 [package_proxy_sources.py](../tool/package_proxy_sources.py) 收集已校验的 Concord、Prism UI、Gson、Cargo 和 Go 源码归档，另含构建说明、许可索引、上游声明和内部 SHA-256 清单。FlClash 适配代码、JNI 和构建脚本位于客户端源码。归档不包含工作目录、构建缓存、签名材料或编译出来的内核库。新增的源码附件不用于客户端安装或更新。
+发布说明链接构建提交、对应的客户端源码 ZIP 以及同版本的 `*-proxy-source.tar.gz`。后者由 [package_proxy_sources.py](../tool/package_proxy_sources.py) 按客户端固定的 Git 子模块提交归档 FlClash 适配分支，核对其中的 Concord、Prism UI 指针，并收集两者、Gson 2.14.0、Concord、JNI 与原生插件依赖的 Cargo 包以及 Go 的已校验源码归档，另含构建说明、许可索引、上游声明和内部 SHA-256 清单。客户端源码 ZIP 包含宿主适配、JNI 和构建脚本，子模块源码从配套附件恢复，见[运行与构建](development.md)。归档不包含工作目录、构建缓存、签名材料或编译出来的内核库。新增的源码附件不用于客户端安装或更新。
 
 完整 Release 需要 13 个附件，包括 10 个平台安装包或便携包、Android 签名清单、代理依赖源码包和总摘要文件。预发布沿用固定 `pre` 入口。下载验收需按实际版本和构建提交核对所有附件、证书和摘要，确认对应源码可取得，并在隔离的 Android 设备上验证代理操作。历史已发布版本保留原许可和附件。
 

@@ -1,0 +1,7 @@
+<full-backup-content>
+    <exclude domain="file" path="flclash"/>
+    <exclude domain="file" path="flclash_module"/>
+    <exclude domain="sharedpref" path="FlutterSharedPreferences.xml"/>
+    <exclude domain="sharedpref" path="flclash_module.root.xml"/>
+    <exclude domain="sharedpref" path="flclash_module.wifi_ssid_denied_permissions.xml"/>
+</full-backup-content>

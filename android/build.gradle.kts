@@ -1,3 +1,5 @@
+extra["flClashPrebuiltCore"] = true
+
 allprojects {
     repositories {
         google()

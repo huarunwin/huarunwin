@@ -1,6 +1,6 @@
 """Collect pinned source distributions alongside the client source link in a Release.
 
-Only add verified upstream archives. Never archive a build directory, home,
+Only add verified upstream archives and committed sources from the pinned Fork. Never archive a build directory, home,
 private checkout, environment, or a command's raw metadata.
 """
 from __future__ import annotations
@@ -20,8 +20,8 @@ from build_proxy_android import OUTPUT, REV, ROOT, RUST, TARGETS, digest, downlo
 
 PRISM = "c661c8040033daac613f12e8bedae0f4d061e69f"
 PRISM_SHA = "a9ddcdf48f9de00bb2d28a430fa80e2b4d3b464745e31ab553448e39160c82bd"
-GSON = "gson-2.11.0-sources.jar"
-GSON_SHA = "49a853f71bc874ee1898a4ad5009b57d0c536e5a998b3890253ffbf4b7276ad3"
+GSON = "gson-2.14.0-sources.jar"
+GSON_SHA = "a4873f0ef88981cab520c3d7449cd89a68e605f15e9fe46e1aa2c77d5f87eb6f"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 
@@ -76,22 +76,39 @@ def include(archive, name, data):
     archive.addfile(member, io.BytesIO(data))
 
 
+def flclash_source(cache: Path) -> Path:
+    fork = ROOT / "third_party/FlClash"
+    commit = run(ROOT, "git", "rev-parse", ":third_party/FlClash").strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or run(fork, "git", "rev-parse", "HEAD").strip() != commit:
+        raise ValueError("Initialize the pinned FlClash submodule before packaging")
+    for path, expected in (("plugins/prism_ui", PRISM), ("concord", REV)):
+        if run(fork, "git", "rev-parse", f"{commit}:{path}").strip() != expected:
+            raise ValueError(f"FlClash pin mismatch for {path}")
+    output = cache / f"FlClash-{commit}.tar.gz"
+    with tempfile.TemporaryDirectory(dir=cache) as temp:
+        archive = Path(temp) / "source.tar.gz"
+        run(fork, "git", "archive", "--format=tar.gz", f"--prefix=FlClash-{commit}/",
+            f"--output={archive}", commit)
+        archive.replace(output)
+    return output
+
+
 def package(cache: Path, output: Path):
     core = sources(cache)
-    if PRISM not in (ROOT / "pubspec.lock").read_text():
-        raise ValueError("Check the Prism UI source pin against pubspec.lock")
+    fork = flclash_source(cache)
     if (ROOT / "assets/licenses/concord.txt").read_bytes() != (core / "THIRD_PARTY_NOTICES.md").read_bytes():
         raise ValueError("Concord source and bundled notices differ")
     files = {
+        fork.name: fork,
         f"concord-{REV}.tar.gz": cache / f"concord-{REV}.tar.gz",
         f"prism_ui-{PRISM}.tar.gz": download_verified(
             cache / f"prism_ui-{PRISM}.tar.gz",
             f"https://codeload.github.com/chen08209/prism_ui/tar.gz/{PRISM}", PRISM_SHA),
         GSON: download_verified(cache / GSON,
-            f"https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/{GSON}", GSON_SHA),
+            f"https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.14.0/{GSON}", GSON_SHA),
     }
     licenses = {}
-    for directory in (core, ROOT / "android/proxy/jni"):
+    for directory in (core, ROOT / "android/proxy/jni", ROOT / "third_party/FlClash/plugins/native/rust"):
         for name, path, license_id in rust_sources(directory):
             files[name] = path
             licenses[name] = license_id
@@ -115,8 +132,8 @@ def package(cache: Path, output: Path):
                 include(archive, name, (ROOT / name).read_bytes())
             include(archive, "README.txt", (
                 "本包与同一次发布说明中的客户端源码 ZIP 配套使用。构建步骤见 docs/development.md。\n"
-                "客户端源码含修改后的 Flutter 代码、Android 服务、FlClash JNI 和构建脚本。\n"
-                "本包保留 Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
+                "客户端源码含修改后的 Flutter 代码、宿主 Android 适配、FlClash JNI 和构建脚本。\n"
+                "本包保留 FlClash 适配分支、Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
                 "各组件许可与版权声明见原始归档及 assets/licenses。核对请运行 sha256sum -c SHA256SUMS。\n"
             ).encode())
         bundle.replace(output)

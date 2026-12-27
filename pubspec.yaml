@@ -5,15 +5,18 @@ version: 0.11.0+15
 environment:
   sdk: '>=3.13.0 <4.0.0'
   flutter: '>=3.50.0'
+hooks:
+  user_defines:
+    setup:
+      embedded: true
+    native:
+      android_only: true
 dependencies:
+  fl_clash:
+    path: third_party/FlClash
   flutter:
     sdk: flutter
   material_ui: ^1.14.0
-  prism_ui:
-    git:
-      url: https://github.com/chen08209/prism_ui.git
-      ref: c661c8040033daac613f12e8bedae0f4d061e69f
-  yaml: ^3.1.4
   dio: ^5.11.1
   crypto: ^3.0.7
   html: ^0.15.6

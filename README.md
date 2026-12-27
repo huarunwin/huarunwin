@@ -68,7 +68,7 @@ macOS 安装包目前使用 ad-hoc 签名，尚未接入 Apple Developer ID 签�
 
 ## 快速开始
 
-按 [运行与构建](docs/development.md) 安装项目固定的 Flutter 和目标平台工具链，执行 `fvm flutter pub get`。构建 Android 时先运行 `python3 tool/build_proxy_android.py` 编译内核，再用 `fvm flutter run` 启动。
+按 [运行与构建](docs/development.md) 安装项目固定的 Flutter 和目标平台工具链，先执行 `git submodule update --init --recursive`，再执行 `fvm flutter pub get`。构建 Android 时先运行 `python3 tool/build_proxy_android.py` 编译内核，再用 `fvm flutter run` 启动。
 
 ## 反馈与文档
 

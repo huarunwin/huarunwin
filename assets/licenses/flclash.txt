@@ -3,32 +3,132 @@
 FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
-Adapted lib/views/dashboard/widgets/status_backdrop.dart and current_outbound_toggle.dart
-for the host theme, input, icons and reduced motion. Layout and card controls follow
-lib/views/dashboard/layout.dart and lib/views/dashboard/widgets/.
-Adapted grid.dart, layout.dart, dashboard.dart, style.dart, widgets/traffic.dart
-and widgets/outbound_mode.dart on 2026-12-27 for responsive flow, table sizing,
-traffic and mode controls with the host's navigation and accessibility settings.
-Adapted flow.dart, flow_layout.dart, edit.dart, grid.dart, style.dart,
-status_settings.dart and slot_sheet.dart on 2026-12-27. The in-place editor
-uses the host's card registry, layout preferences, accessibility actions and
-Material controls. It supports content-sized rows and four draggable slots.
-Adapted widgets/profiles.dart, profile_detail.dart, proxy_groups.dart and
-current_outbound.dart on 2026-12-27 for quick updates, local statistics,
-profile details, group monograms and style previews without remote icons.
-Adapted widgets/service_status.dart, service_status_sheet.dart, intranet_ip.dart
-and connections_table.dart on 2026-12-27. Uses local service order and selection,
-explicit individual and batch checks, address copy and live connection totals.
-Adapted widgets/usage_today.dart on 2026-12-27 for local rolling seven-day
-byte totals, calendar-day selection and recording controls without destination history.
+Embedded adaptation, 2026-12-27, GPL-3.0-only
+https://github.com/huarunwin/FlClash/tree/183bb97299f6b938c5ff29c9166ee8199b7c0fdf
+Android embeds the FlClash dashboard, tools, storage, subscription management,
+network configuration, usage analysis and backup UI. Changes cover embedded
+startup, routing, preferences and file isolation, Android entry points and
+notifications, package assets and native build hooks. The host owns app updates.
+The embedded dashboard opens without the standalone disclaimer or its
+retyping prompt. Profiles, tools and edit actions stay visible in the header.
+Concord and Prism UI are pinned without modifications.
 Android native build options adapted from android/core/build.gradle.kts for Python and CI.
-Android uses android/core/jni and android/core/src/main/java/com/follow/clash/core/
-(CoreClient.kt, Engine.kt, NativeCore.kt, mobile/Mobile.kt) with the
-original JNI class names. The host handles configuration, VPN consent, notifications
-and the service lifecycle. This application is maintained separately by 华润赢.
-NetworkObserver.kt, service/VpnService.kt, models/TunAddresses.kt and core/Core.kt
-informed the Android DNS observer, VPN callbacks and socket ownership lookup.
-Adapted on 2026-12-27 for the host process and IPv4 tunnel.
+Android uses android/core/jni and the original JNI class names.
+This application is maintained separately by 华润赢.
+
+FlClash service icons
+YouTube, OpenAI, Google, GitHub, Gemini, Netflix, Prime Video, Spotify, TikTok,
+Discord and bilibili icons: Simple Icons 13.0.0.
+Source: https://github.com/simple-icons/simple-icons/tree/13.0.0/icons
+License: CC0 1.0 Universal.
+License text: https://github.com/simple-icons/simple-icons/blob/13.0.0/LICENSE.md
+
+The Claude sun symbol is an original vector illustration for FlClash.
+
+The Disney+ entry uses a neutral play-and-plus glyph drawn for FlClash, because
+Simple Icons 13.0.0 carries no Disney+ icon; it is a generic streaming mark, not
+a reproduction of any Disney brand asset.
+
+Brand names and marks belong to their respective owners.
+
+Twemoji COLRv0 (Twemoji.Mozilla.ttf), distributed as bundled in FlClash.
+Twemoji artwork by Twitter, Inc. and other contributors, CC BY 4.0.
+https://github.com/twitter/twemoji
+https://creativecommons.org/licenses/by/4.0/
+
+JetBrains Mono
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Concord — GPL-3.0-or-later
 https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400

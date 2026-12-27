@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../data/models.dart';
 import '../data/catalog_filters.dart';
 import '../data/site_parser.dart';
+import '../integrations/flclash/proxy_tab.dart'
+    show ProxyDashboard, resumeProxy;
 import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/download_platform.dart';
@@ -24,12 +26,7 @@ import 'compact_navigation.dart';
 import 'navigation_icon.dart';
 import 'page_components.dart';
 
-/// Navigation observes only the connection, not per-second dashboard metrics.
-typedef ProxyDashboard = ({
-  Widget page,
-  ValueListenable<bool>? connected,
-  ValueNotifier<bool>? open,
-});
+export '../integrations/flclash/proxy_tab.dart' show ProxyDashboard;
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -118,6 +115,7 @@ class _HomePageState extends State<HomePage> {
     _sidebarExpanded =
         widget.controller.preferences.getBool('sidebarExpanded') ?? true;
     widget.libraryRequests?.addListener(_showDownloads);
+    _proxyVisited = _hasProxy && resumeProxy(widget.controller.preferences);
     _listenForProxyRequest();
     if (device != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

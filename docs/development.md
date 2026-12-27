@@ -1,10 +1,12 @@
 # 运行与构建
 
-文中的命令和源码路径以仓库根目录为基准。
+文中的命令和源码路径以仓库根目录为基准。首次检出可用 `git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git`。已有工作区在切换提交或拉取更新后，先保存子模块内的本地改动，再按下方命令同步。各平台都需要固定提交中的 `fl_clash` 和 `plugins/prism_ui`。宿主使用嵌入构建选项跳过独立桌面内核，仅在 Android 上编译 FlClash 原生插件。日常构建不使用 `--remote`。
 
 版本固定在 `.fvmrc`，与[代理仪表盘方案](proxy-dashboard.md)选定的 FlClash 构建基准一致。Flutter 3.50.3 随附 Dart 3.14.3。Material 组件及本地化委托统一从 [material_ui](https://pub.dev/packages/material_ui) 导入。依赖源与 CI、锁文件保持一致。
 
 ```sh
+git submodule sync --recursive
+git submodule update --init --recursive
 export PUB_HOSTED_URL=https://pub.flutter-io.cn
 fvm use 3.50.3
 fvm flutter pub get
@@ -22,6 +24,7 @@ sdkmanager --install 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676
 export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 rustup toolchain install 1.100.0 --profile minimal --component rustfmt \
   --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 python3 tool/build_proxy_android.py
 fvm flutter devices --machine | jq '.[] | select(.targetPlatform | startswith("android"))'
 fvm flutter run -d "$ANDROID_SERIAL"
@@ -30,15 +33,17 @@ fvm flutter build apk --debug
 
 Android 使用 Gradle 9.8.0、AGP 9.4.1、内置 Kotlin、新版 DSL 和 Java/Kotlin 17 编译目标。Kotlin 插件版本声明为 2.4.20。编译及目标 API 均为 37，本地使用 SDK Platform 37.0 和 Build Tools 37.0.0。最低 API 24 和 NDK 28.2.13676358 跟随固定的 Flutter SDK。文件选择器升级到 `file_picker` 13，桌面目录选择使用 `pickDirectory` 返回的文件 URI，Android 仍使用原有系统目录选择和授权流程。
 
-Android 默认包含[代理仪表盘](proxy-dashboard.md)。首次构建会下载校验固定的 Concord 源码，按锁文件构建 Rust、Go 和 JNI。输出位于 `build/proxy/jniLibs/<ABI>/`。只调试某个架构时可用 `python3 tool/build_proxy_android.py --abi arm64-v8a`，搭配 `fvm flutter build apk --debug --target-platform android-arm64 --split-per-abi`。另两组分别为 `armeabi-v7a` 与 `android-arm`、`x86_64` 与 `android-x64`。缺少所选架构的任一库时 Gradle 会中止构建。完整 APK 和流水线需要三个架构。执行 `fvm flutter clean` 或更新内核、JNI、工具链后重新构建，可用 `--cache` 指定独立的原生构建缓存。再次运行会根据已校验的归档恢复缺失或不一致的内核源文件。不要在缓存目录手动修改源码。Rust、JNI 及 ARMv7 的 Go 链接步骤均要求与 16 KiB 内存页兼容。ARMv7 使用生成的 NDK 编译器包装脚本，链接参数在上游生成构建摘要前生效。
+Android 默认包含[代理仪表盘](proxy-dashboard.md)。宿主 Gradle 导入 Fork 的 `common`、`core`、`service` 和应用 Kotlin 源目录，使用预构建的 Concord 和 JNI，避免重复编译。Concord 使用 Rust 1.100.0。Flutter 构建钩子按 `plugins/native/rust/rust-toolchain.toml` 使用 Rust 1.99.0 编译 `libnative.so`。不要用全局工具链覆盖两个项目各自的版本。
 
-同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。Prism UI 归档对应 `pubspec.lock` 的 Git 提交，Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
+首次构建会下载校验固定的 Concord 源码，按锁文件构建 Rust、Go 和 JNI。输出位于 `build/proxy/jniLibs/<ABI>/`。只调试某个架构时可用 `python3 tool/build_proxy_android.py --abi arm64-v8a`，搭配 `fvm flutter build apk --debug --target-platform android-arm64 --split-per-abi`。另两组分别为 `armeabi-v7a` 与 `android-arm`、`x86_64` 与 `android-x64`。缺少所选架构的任一库时 Gradle 会中止构建。完整 APK 和流水线需要三个架构。执行 `fvm flutter clean` 或更新内核、JNI、工具链后重新构建，可用 `--cache` 指定独立的原生构建缓存。再次运行会根据已校验的归档恢复缺失或不一致的内核源文件。不要在缓存目录手动修改源码。Rust、JNI 及 ARMv7 的 Go 链接步骤均要求与 16 KiB 内存页兼容。ARMv7 使用生成的 NDK 编译器包装脚本，链接参数在上游生成构建摘要前生效。
 
-单独验收原生内核时，在隔离的测试设备上安装 Debug 应用和同一次构建的 `:app:assembleDebugAndroidTest` 测试包，执行以下命令。用例使用独立临时目录、虚构分享链接以及回环 DNS 和 HTTP 服务，无需用户订阅或 VPN 授权。
+同次 Release 的 `*-proxy-source.tar.gz` 可与对应提交的客户端源码 ZIP 一起使用。在解压后的 `proxy-source` 目录用 `shasum -a 256 -c SHA256SUMS` 核对归档。将固定版本的 `concord-*.tar.gz` 放入 `build/proxy/native/` 可复用源码。GitHub 自动生成的客户端 ZIP 不含子模块内容。用 ZIP 构建时，将配套源码包内 `FlClash-*.tar.gz` 的顶层目录内容解压到 `third_party/FlClash/`，再分别将 `prism_ui-*.tar.gz` 和 `concord-*.tar.gz` 去掉顶层目录后解压到其 `plugins/prism_ui/` 和 `concord/`，跳过上面的 Git 命令。Cargo、Go 及 Gson 源码归档可分别解压查阅或用于本地依赖镜像。正常构建仍需访问 Flutter、Pub、Maven、Cargo 和 Go 依赖源。在已同步子模块的 Git 工作区生成本地源码包可执行 `python3 tool/package_proxy_sources.py --output build/proxy/source.tar.gz`。
+
+单独核对嵌入版存储位置和原生库加载时，在隔离的测试设备上安装 Debug 应用和同一次构建的 `:app:assembleDebugAndroidTest` 测试包，执行以下命令。用例核对 Android 模块目录、偏好前缀及 JNI 加载，不发起代理连接。
 
 ```sh
 adb -s "$ANDROID_SERIAL" shell am instrument -w \
-  -e class win.huarun.huarunwin.proxy.ProxyCoreTest \
+  -e class win.huarun.huarunwin.proxy.EmbeddedProxyTest \
   win.huarun.huarunwin.test/androidx.test.runner.AndroidJUnitRunner
 ```
 

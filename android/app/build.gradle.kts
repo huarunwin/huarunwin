@@ -57,6 +57,7 @@ tasks.register("verifyReleaseSigning") {
     }
 }
 
+val flClashApp = rootProject.file("../third_party/FlClash/android/app")
 val proxyLibraries = rootProject.file("../build/proxy/jniLibs")
 val proxyTargets = mapOf(
     "android-arm" to "armeabi-v7a",
@@ -100,6 +101,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("main").kotlin.srcDir(flClashApp.resolve("src/main/kotlin"))
     sourceSets.getByName("main").jniLibs.srcDir(proxyLibraries)
     packaging.resources.merges += "META-INF/LICENSE.md"
     packaging.resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -122,7 +124,7 @@ android {
 
     buildTypes {
         release {
-            proguardFiles("proguard-rules.pro")
+            proguardFiles("proguard-rules.pro", flClashApp.resolve("proguard-rules.pro"))
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }
@@ -151,8 +153,14 @@ val androidArscLibrary by tasks.registering(Jar::class) {
 }
 
 dependencies {
-    implementation("androidx.core:core:1.13.1")
-    implementation("com.google.code.gson:gson:2.11.0")
+    implementation(project(":core"))
+    implementation(project(":common"))
+    implementation(project(":service"))
+    implementation(libs.androidx.core)
+    implementation(libs.gson)
+    implementation(libs.smali.dexlib2) {
+        exclude(group = "com.google.guava", module = "guava")
+    }
     implementation("com.android.tools.build:apksig:8.5.2")
     arscLibrary("io.github.reandroid:ARSCLib:1.4.0")
     implementation(files(androidArscLibrary))

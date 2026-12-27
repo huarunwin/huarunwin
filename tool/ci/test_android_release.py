@@ -11,7 +11,7 @@ from android_release import (OFFLINE_DOCUMENTS, PROXY_LIBRARIES, ROOT, certifica
 
 MANIFEST = """
     E: service (line=1)
-      A: android:name(0x01010003)="win.huarun.huarunwin.proxy.ProxyVpnService"
+      A: android:name(0x01010003)="com.follow.clash.service.VpnService"
       A: android:permission(0x01010006)="android.permission.BIND_VPN_SERVICE"
       A: android:exported(0x01010010)=(type 0x12)0x0
       E: intent-filter
@@ -48,9 +48,9 @@ class AndroidReleaseTests(unittest.TestCase):
             with patch("android_release.android_sdk", return_value=root), \
                     patch("android_release.subprocess.check_output", return_value=good) as run:
                 verify_release_libraries(apk, "arm64-v8a")
-                self.assertEqual(run.call_count, 6)
+                self.assertEqual(run.call_count, len(PROXY_LIBRARIES) + 3)
                 for bad in ["no segments", good + "  LOAD 0x8000 0x1000\n"]:
-                    run.side_effect = [good] * 5 + [bad]
+                    run.side_effect = [good] * (len(PROXY_LIBRARIES) + 2) + [bad]
                     with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "16 KiB.*libplugin"):
                         verify_release_libraries(apk, "arm64-v8a")
 
@@ -81,7 +81,10 @@ class AndroidReleaseTests(unittest.TestCase):
                 verify_payload(apk, "arm64-v8a", MANIFEST)
             fixture(apk)
             receiver = MANIFEST.replace("E: service", "E: receiver")
-            for manifest in ("", MANIFEST * 2, MANIFEST.replace("BIND_VPN_SERVICE", "INTERNET") + receiver,
+            for manifest in ("", MANIFEST * 2,
+                             MANIFEST.replace("com.follow.clash.service.VpnService", "example.Other"),
+                             MANIFEST + MANIFEST.replace("com.follow.clash.service.VpnService", "example.Other"),
+                             MANIFEST.replace("BIND_VPN_SERVICE", "INTERNET") + receiver,
                              MANIFEST.replace("android.net.VpnService", "example.action") + receiver,
                              MANIFEST.replace(")0x0", ")0xffffffff") + receiver,
                              MANIFEST.replace("BIND_VPN_SERVICE", "INTERNET"),

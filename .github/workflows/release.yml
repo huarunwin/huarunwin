@@ -47,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: recursive
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
@@ -90,6 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: recursive
           persist-credentials: false
       - name: Resolve release version
         run: python3 tool/ci/release.py metadata
@@ -132,6 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: true
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
@@ -185,6 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: recursive
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
@@ -209,6 +213,8 @@ jobs:
           path: build/proxy/jniLibs
       - name: Install pinned Android SDK
         run: sdkmanager --install 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+      - name: Install FlClash native toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Compile Android application and instrumentation
         run: |
           flutter build apk --debug --no-pub
@@ -261,6 +267,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: recursive
           persist-credentials: false
       - name: Enable long paths
         run: git config --global core.longpaths true
@@ -325,6 +332,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: recursive
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate

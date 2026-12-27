@@ -5,14 +5,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import androidx.core.content.ContextCompat
-import win.huarun.huarunwin.proxy.ProxyChannel
 
-class MainActivity : FlutterActivity() {
-    private var proxy: ProxyChannel? = null
+class ProxyApplication : com.follow.clash.FlClashApplication() {
+    override val embedded: Boolean get() = true
+}
+
+class MainActivity : com.follow.clash.MainActivity() {
     private var installer: ApkInstaller? = null
     private var installerChannel: MethodChannel? = null
     private var incoming: IncomingApks? = null
@@ -21,17 +22,30 @@ class MainActivity : FlutterActivity() {
     private var copies: DownloadCopies? = null
     private var copiesChannel: MethodChannel? = null
     private var openDownloads = false
+    private var openProxy = false
+    private var proxyNavigation: MethodChannel? = null
+
+    private fun opensProxy(intent: Intent): Boolean =
+        intent.action == "$packageName.OPEN_PROXY" ||
+            intent.action == "android.service.quicksettings.action.QS_TILE_PREFERENCES" ||
+            (intent.action == Intent.ACTION_VIEW && intent.data?.host == "install-config" &&
+                intent.data?.scheme in setOf("clash", "clashmeta", "flclash"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        openProxy = savedInstanceState == null && opensProxy(intent) &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         super.onCreate(savedInstanceState)
-        incoming?.accept(intent)
+        if (!opensProxy(intent)) incoming?.accept(intent)
         openDownloads = intent.action == DownloadForegroundService.OPEN
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        incoming?.accept(intent)
-        proxy?.onNewIntent(intent)
+        if (opensProxy(intent)) {
+            proxyNavigation?.invokeMethod("open", null)
+        } else {
+            incoming?.accept(intent)
+        }
         if (intent.action == DownloadForegroundService.OPEN) {
             downloadChannel?.invokeMethod("openDownloads", null)
         }
@@ -39,7 +53,15 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        proxy = ProxyChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        proxyNavigation = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "win.huarun/flclash")
+        proxyNavigation?.setMethodCallHandler { call, result ->
+            if (call.method == "consumeOpen") {
+                result.success(openProxy)
+                openProxy = false
+            } else {
+                result.notImplemented()
+            }
+        }
         installerChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "win.huarun/installer",
@@ -90,27 +112,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        proxy?.refreshNotificationPermission()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        proxy?.refreshNotificationPermission()
-    }
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        proxy?.onActivityResult(requestCode, resultCode, data)
         installer?.onActivityResult(requestCode, resultCode, data)
         copies?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        proxyNavigation?.setMethodCallHandler(null)
+        proxyNavigation = null
         DownloadForegroundService.stop(this)
-        proxy?.dispose()
-        proxy = null
         DownloadForegroundService.onStopped = null
         downloadChannel?.setMethodCallHandler(null)
         downloadChannel = null

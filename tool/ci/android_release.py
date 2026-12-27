@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APPLICATION_ID = "win.huarun.huarunwin"
 ABIS = {"armeabi-v7a": "armv7", "arm64-v8a": "arm64", "x86_64": "x64"}
 ELF_TYPES = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86_64": (2, 62)}
-PROXY_LIBRARIES = ("libconcord.so", "libconcord_tsnet.so", "libcore_jni.so")
+PROXY_LIBRARIES = ("libconcord.so", "libconcord_tsnet.so", "libcore_jni.so", "libnative.so", "libsqlite3.so")
 # Flutter 3.50.3 split APK codes: ABI_VERSION * 1000 + build number.
 # Recheck the pinned Flutter Gradle plugin when upgrading .fvmrc.
 ABI_VERSION_OFFSETS = {"armeabi-v7a": 1000, "arm64-v8a": 2000, "x86_64": 4000}
@@ -122,14 +122,14 @@ def verify_payload(apk: Path, abi: str, manifest: str) -> None:
     for service in services:
         block = service[2]
         attributes = re.split(r"(?m)^ *E: ", block, maxsplit=1)[0]
-        if re.search(r'android:name\([^)]+\)="' + re.escape(APPLICATION_ID + '.proxy.ProxyVpnService') + '"', attributes):
-            vpn.append((attributes, block))
+        if re.search(r'E: action\b[^\n]*\n *A: android:name\([^)]+\)="android\.net\.VpnService"', block):
+            vpn.append(attributes)
     if len(vpn) != 1:
         raise ValueError("Expected one Android VPN service")
-    attributes, block = vpn[0]
-    if (not re.search(r'android:permission\([^)]+\)="android\.permission\.BIND_VPN_SERVICE"', attributes)
-            or not re.search(r"android:exported\([^)]+\)=\(type 0x12\)0x0\b", attributes)
-            or not re.search(r'E: action\b[^\n]*\n *A: android:name\([^)]+\)="android\.net\.VpnService"', block)):
+    attributes = vpn[0]
+    if (not re.search(r'android:name\([^)]+\)="com\.follow\.clash\.service\.VpnService"', attributes)
+            or not re.search(r'android:permission\([^)]+\)="android\.permission\.BIND_VPN_SERVICE"', attributes)
+            or not re.search(r"android:exported\([^)]+\)=\(type 0x12\)0x0\b", attributes)):
         raise ValueError("Missing or unsafe Android VPN service")
 
 

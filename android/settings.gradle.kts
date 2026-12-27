@@ -23,4 +23,14 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.4.20" apply false
 }
 
+val flClashAndroid = file("../third_party/FlClash/android")
+dependencyResolutionManagement {
+    versionCatalogs {
+        create("libs") { from(files(flClashAndroid.resolve("gradle/libs.versions.toml"))) }
+    }
+}
 include(":app")
+for (module in listOf("common", "core", "service")) {
+    include(":$module")
+    project(":$module").projectDir = flClashAndroid.resolve(module)
+}
