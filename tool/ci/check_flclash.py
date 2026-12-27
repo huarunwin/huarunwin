@@ -1,6 +1,7 @@
 """Check reviewed FlClash pins offline, or report an upstream upgrade for review."""
 
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,9 @@ JNI = FORK / "android/core/jni"
 CONCORD = "75f4014f32e149732979cf167485820199263400"
 PRISM = "c661c8040033daac613f12e8bedae0f4d061e69f"
 DEPENDENCIES = {"concord": CONCORD, "plugins/prism_ui": PRISM}
+STATIC_HELPER_CONSTANTS = re.compile(
+    r"\b(appHelperService|helperServiceKey|helperPortKey|helperSocketPath|helperUnitPath)\b"
+)
 
 
 def git(*args, cwd=FORK):
@@ -74,6 +78,34 @@ def report_candidate(upstream, fork, candidate):
     raise ValueError("Review new features with the user and record decisions before merging.")
 
 
+def verify_embedded_guards(root=None, fork=None):
+    root = ROOT if root is None else root
+    fork = FORK if fork is None else fork
+    lib_dir = fork / "lib"
+    constant_file = lib_dir / "common/constant.dart"
+    for dart_file in sorted(lib_dir.rglob("*.dart")):
+        if dart_file == constant_file:
+            continue
+        for lineno, line in enumerate(dart_file.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("//", 1)[0]
+            match = STATIC_HELPER_CONSTANTS.search(code)
+            if match:
+                rel = dart_file.relative_to(fork)
+                raise ValueError(f"Use activeHelper* instead of {match.group(1)} in {rel}:{lineno}")
+    ca_bundle = root / "assets/proxy/ca-certificates.crt"
+    if not ca_bundle.is_file():
+        raise ValueError("Missing embedded CA bundle assets/proxy/ca-certificates.crt")
+    actual = hashlib.sha256(ca_bundle.read_bytes()).hexdigest()
+    checks = (
+        (root / "tool/build_proxy_android.py", r'CA_SHA256\s*=\s*"([a-f0-9]{64})"'),
+        (fork / "plugins/setup/setup_hooks/lib/src/embedded.dart", r"_expectedCa\s*=\s*'([a-f0-9]{64})'"),
+    )
+    for path, pattern in checks:
+        match = re.search(pattern, path.read_text(encoding="utf-8"))
+        if not match or match.group(1) != actual:
+            raise ValueError(f"CA bundle digest mismatch in {path.relative_to(root)}")
+
+
 def verify_sources(upstream, fork):
     for name in ("Cargo.lock", "Cargo.toml", "build.rs", "src/lib.rs", "rust-toolchain.toml"):
         if not (JNI / name).is_file():
@@ -84,6 +116,7 @@ def verify_sources(upstream, fork):
                          ("chen08209/prism_ui", PRISM)):
         if f"https://github.com/{repo}/tree/{commit}" not in notices:
             raise ValueError(f"Missing or stale revision in offline notice for {repo}")
+    verify_embedded_guards()
 
 
 def verify_build_inputs(*, allow_archive=False):

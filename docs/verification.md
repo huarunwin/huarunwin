@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-28 FlClash 嵌入边界修复与门禁
+
+Fork `huarunwin` 分支已推送[适配提交 36440ce9](https://github.com/huarunwin/FlClash/commit/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095)（上游基准 `3bd22c49`、Concord `75f4014f`、Prism UI `c661c804` 均未变化），主仓已同步子模块指针、离线许可、适配规范与 `AGENTS.md` 嵌入红线。
+
+- 静态检查与门禁：`python3 tool/ci/check_flclash.py`、`python3 -m unittest discover -s tool/ci -p "test_*.py"`（51 项）、`git diff --check`、Fork 的 `bash tool/check_changed.sh`（生成文件、格式、注释密度与静态分析 4 项）以及主仓 `fvm flutter analyze` 均通过。
+- 单元测试（因本机 Go 版本与 Concord 要求不同，测试期间临时禁用 `setup.build_assets` 并在结束后还原 `pubspec.yaml` 与 `pubspec.lock`）：主仓 `test/embedded_proxy_test.dart` 与 `test/android_navigation_test.dart` 共 28 项全部通过（含新增的合并设置页 `MediaQuery.textScaler` 隔离测试）；Fork 的 `test/core/desktop/lifecycle_test.dart`、`test/core/service_test.dart`、`test/core/lib_test.dart`、`test/common/tray_lifecycle_test.dart`、`test/providers/system_action_test.dart`、`test/providers/store_action_test.dart`、`test/views/general_config_test.dart`、`test/views/tools_test.dart`、`test/manager/window_manager_test.dart`、`test/lint/agent_doc_names_test.dart` 及 `test/embedded_test.dart` 新增的 3 项用例（`AppPath` 延迟重绑、隐藏更新下载测试/窗口模糊/静默启动、`handleModuleExit` 不关闭宿主窗口或调用 `forceExit`）全部通过。`test/embedded_test.dart` 原有的 `dashboard shortcuts follow the embedded navigation mode` 仍因 `initProvider == false` 时的卡片加载动画在 `pumpAndSettle` 超时，未在本次修改。
+- 本次未在真机或 Windows/Linux/macOS 实机构建并验证真实网络接管、托盘清理或自更新流程，具体发布构建交由 GitHub Actions。
+
 ## 2026-12-27 FlClash 维护与 Android JNI
 
 主仓原来的 9 个 JNI 文件共 663 行，与固定 Fork `5c53ed57` 的 `android/core/jni` 逐字节一致，已移除主仓副本。上游基准、适配提交、Concord 和 Prism UI 指针均未变化。固定版本与离线许可检查、Python 语法检查和差异空白检查通过。用上游 v0.9.7 标签提交 `d488ab61` 与现行基准反向比较生成报告，双方适配重叠路径为零，JNI 和依赖指针无变化。候选与基准不同按预期返回非零，未合入代码。浅克隆中的提交列表可能不完整。

@@ -20,7 +20,7 @@
 
 ### 独立初始化与数据范围
 
-2026-12-27 起，Android 和桌面主入口使用[适配提交 5c53ed57](https://github.com/huarunwin/FlClash/commit/5c53ed57901c28a70c1c3a1b16e58ee100087806) 中的 `fl_clash`。上游基准 `3bd22c49`，Concord `75f4014f`，Prism UI `c661c804`。日常构建以主项目的 [Git 子模块](../third_party/FlClash) 为准。
+2026-12-28 起，Android 和桌面主入口使用[适配提交 36440ce9](https://github.com/huarunwin/FlClash/commit/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095) 中的 `fl_clash`。上游基准 `3bd22c49`，Concord `75f4014f`，Prism UI `c661c804`。日常构建以主项目的 [Git 子模块](../third_party/FlClash) 为准。
 
 1. 通过 `lib/integrations/flclash/proxy_tab.dart` 进入 Fork 的 `lib/embedded.dart`。Android 首次访问「翻墙」时初始化并直接显示仪表盘。从设置启用「翻墙优先」时在当前界面初始化，保留设置页。按产品要求，嵌入版省略 FlClash 免责声明、复述和工具中的声明入口，不代写用户同意记录。后续启动根据模块自身的配置键恢复。独立版声明流程、软件许可、VPN 授权和证书信任确认保持不变。退出代理后可点「重新打开代理」，无需重启华润赢。
 2. Dart 与 Android 统一使用独立目录 `flclash_module/` 和偏好前缀 `flclash_module.`。前台、后台服务和开机恢复使用同一份模块状态。首次启动按[宿主适配决定](flclash-adaptation.md#宿主适配决定)应用主题和仪表盘初始顺序，其余代理设置使用原版默认值，不继承旧配置、账号、流量记录、脚本、证书授权或组网身份。旧版及试验版文件原地保留，不提供迁移、补迁或跳过提示。
@@ -84,7 +84,7 @@ Android 使用 Fork 原有的 Application、Riverpod、Drift、Prism UI 和平�
 
 2026-12-27 Android 内核构建及对应源码打包直接使用固定 Fork 中的 JNI。主仓已移除重复文件，统一核对 Concord、Prism UI 版本和许可。后续按[维护策略](flclash-adaptation.md#维护策略)审核上游正式版，保持现有 Fork 与内核版本。实际构建范围见[验证记录](verification.md)。
 
-2026-12-27 桌面端接入同一嵌入接口，启动时创建一次桌面会话。Fork 管理 Concord 子进程、托盘、快捷键、系统代理与虚拟网卡。宿主保留窗口和首次显示逻辑。Windows、Linux 代理助手使用独立名称，macOS 沿用 FlClash 自身的权限流程。启动内核和开启网络代理是两步。代理数据目录被占用时显示重试入口，宿主仍可使用。已在 macOS 开发者构建查看仪表盘、设置和侧栏。其余平台打包、真实网络接管、权限、托盘退出及更新恢复仍需核对。
+2026-12-27 桌面端接入同一嵌入接口，启动时创建一次桌面会话。Fork 管理 Concord 子进程、托盘、快捷键、系统代理与虚拟网卡。宿主保留窗口和首次显示逻辑。Windows、Linux 代理助手使用独立名称，macOS 沿用 FlClash 自身的权限流程。启动内核和开启网络代理是两步。代理数据目录被占用时显示重试入口，宿主仍可使用。已在 macOS 开发者构建查看仪表盘、设置和侧栏。2026-12-28 修复桌面端清理数据误杀宿主与模块重开、Linux `activeHelperSocket` 等待、嵌入版残留的 `sidebarBlur`/`silentLaunch`/更新下载测试入口、`AppPath` 构造期固化及合并设置页字号缩放泄漏，并补齐 `check_flclash.py` 静态门禁与单测。其余平台打包、真实网络接管、权限、托盘退出及更新恢复，以及桌面端是否改为按需懒启动、窄屏宿主↔代理切页底栏过渡连续性和 Windows `EnableLoopback.exe` 许可核实，仍待后续跟进。
 
 下表汇总 2026-12-27 Android 独立测试包的[真机验证](verification.md#2026-12-27-android-独立测试包真机验证)、[发布前核验](verification.md#2026-12-27-android-代理发布前核验)及[主题与重开验证](verification.md#2026-12-27-android-代理主题与重开)。实际操作、只查看页面和仍待对照的行为分开记录。上游独立版与嵌入版尚未完成全部同条件对照。
 

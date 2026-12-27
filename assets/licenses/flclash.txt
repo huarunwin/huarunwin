@@ -4,8 +4,8 @@ FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
 FlClash app icon design: June2 and Arue.
-Embedded adaptation, 2026-12-27, GPL-3.0-only
-https://github.com/huarunwin/FlClash/tree/5c53ed57901c28a70c1c3a1b16e58ee100087806
+Embedded adaptation, 2026-12-28, GPL-3.0-only
+https://github.com/huarunwin/FlClash/tree/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095
 Android, macOS, Windows and Linux embed the FlClash dashboard, tools, storage, subscription management,
 network configuration, usage analysis and backup UI. Changes cover embedded
 startup, routing, preferences and file isolation, Android entry points and
@@ -24,8 +24,10 @@ Concord and Prism UI source revisions are pinned without code modifications.
 The module can reopen in the host process and reads its version from its
 packaged manifest. Its theme follows the host by default with an opt-out.
 The host supplies primary navigation. Android hides minimize settings.
-Desktop integration (2026-12-27) adapts the native window, tray, startup,
-Helper identity and artifact staging. Windows runner callbacks and Core
+Desktop integration (2026-12-27, updated 2026-12-28) adapts the native window, tray, startup,
+Helper identity and artifact staging, separates module-only exit and desktop
+Core/tray reopening from full host termination, and guards standalone window
+blur, silent launch and update download tests. Windows runner callbacks and Core
 packaging are adapted from the pinned GPL-3.0-only FlClash sources above.
 The Windows build includes upstream windows/EnableLoopback.exe unchanged.
 This third-party utility retains its own copyright and license. Redistribution

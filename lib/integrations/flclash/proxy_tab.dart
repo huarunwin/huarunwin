@@ -163,7 +163,6 @@ class _ProxyTabState extends State<_ProxyTab> {
     versionAsset: 'third_party/FlClash/pubspec.yaml',
     clearDataTip: '将删除代理模块的配置、设置和本地记录，保留华润赢其他数据。清理后可重新打开代理。',
     clearPreferencesTip: '代理设置无法读取。要重置代理设置吗？订阅文件和其他业务数据会保留。',
-    onConnected: (_) {},
     onWindowReady: (ready) {
       if (Platform.isMacOS) {
         unawaited(

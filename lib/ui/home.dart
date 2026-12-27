@@ -684,19 +684,24 @@ class _HomePageState extends State<HomePage> {
   );
 
   Widget _combinedSettings(BuildContext proxyContext, Widget tools) {
-    final inset = MediaQuery.paddingOf(proxyContext).bottom;
+    final hostMedia = MediaQuery.of(context);
+    final proxyMedia = MediaQuery.of(proxyContext);
+    final inset = proxyMedia.padding.bottom;
     return Localizations.override(
       context: context,
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: PageBottomInset(
-          inset: inset,
-          child: PageSafeArea(
-            bottom: false,
-            child: _settings(
-              tools: Localizations.override(
-                context: proxyContext,
-                child: tools,
+      child: MediaQuery(
+        data: proxyMedia.copyWith(textScaler: hostMedia.textScaler),
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: PageBottomInset(
+            inset: inset,
+            child: PageSafeArea(
+              bottom: false,
+              child: _settings(
+                tools: Localizations.override(
+                  context: proxyContext,
+                  child: MediaQuery(data: proxyMedia, child: tools),
+                ),
               ),
             ),
           ),

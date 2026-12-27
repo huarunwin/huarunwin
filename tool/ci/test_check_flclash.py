@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -42,3 +43,48 @@ class FlClashReviewTests(unittest.TestCase):
                 self.assertIn("feat(core): new feature", report)
                 self.assertIn("Added support", report)
                 self.assertIn("pin change", report)
+
+    def test_embedded_guards_reject_bare_helper_constants_and_ca_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fork = root / "third_party/FlClash"
+            ca_bytes = b"test-ca-bundle"
+            digest = hashlib.sha256(ca_bytes).hexdigest()
+            (root / "assets/proxy").mkdir(parents=True)
+            (root / "assets/proxy/ca-certificates.crt").write_bytes(ca_bytes)
+            (root / "tool").mkdir(parents=True)
+            (root / "tool/build_proxy_android.py").write_text(f'CA_SHA256 = "{digest}"\n', encoding="utf-8")
+            (fork / "plugins/setup/setup_hooks/lib/src").mkdir(parents=True)
+            (fork / "plugins/setup/setup_hooks/lib/src/embedded.dart").write_text(
+                f"const _expectedCa =\n    '{digest}';\n",
+                encoding="utf-8",
+            )
+            (fork / "lib/common").mkdir(parents=True)
+            (fork / "lib/common/constant.dart").write_text(
+                "const helperSocketPath = '/run/flclash/helper.sock';\n",
+                encoding="utf-8",
+            )
+            (fork / "lib/core").mkdir(parents=True)
+            (fork / "lib/core/privilege.dart").write_text(
+                "final sock = activeHelperSocket;\n",
+                encoding="utf-8",
+            )
+            check.verify_embedded_guards(root=root, fork=fork)
+
+            (fork / "lib/core/privilege.dart").write_text(
+                "final sock = helperSocketPath;\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "activeHelper\\*"):
+                check.verify_embedded_guards(root=root, fork=fork)
+
+            (fork / "lib/core/privilege.dart").write_text(
+                "final sock = activeHelperSocket;\n",
+                encoding="utf-8",
+            )
+            (fork / "plugins/setup/setup_hooks/lib/src/embedded.dart").write_text(
+                "const _expectedCa =\n    '" + "0" * 64 + "';\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "CA bundle digest mismatch"):
+                check.verify_embedded_guards(root=root, fork=fork)
