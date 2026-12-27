@@ -64,6 +64,7 @@ void main() {
 
   test('airports retain purchase redirect and distinguish monthly quota', () {
     final item = parse('jichang').items.first;
+    expect(item.title, 'Nexitally 奶昔');
     expect(item.price, 123.33);
     expect(item.traffic, 500);
     expect(
@@ -80,6 +81,37 @@ void main() {
       blocks.expand((b) => b.runs).map((r) => r.url),
       contains('https://huarun.win/jichang/naixi/buy?source=detail_primary'),
     );
+  });
+
+  test('airport identity, billing and availability remain separate', () {
+    final page = PublicSiteParser().parse('''
+      <main><div class="catalog"><h1>机场</h1>
+      <article class="vps-card airport-entry">
+        <h2><a class="vps-card-link" href="/jichang/a">
+          <span class="airport-monogram">A</span>
+          <span class="airport-entry-name">A 月付</span><span class="airport-entry-cycle">1 year</span>
+        </a></h2>
+        <p class="airport-product-price"><span class="sr-only">参考付款金额：</span><span class="airport-product-amount">≈ ¥99</span><span class="airport-product-period">1 year</span></p>
+      </article>
+      <article class="vps-card airport-entry">
+        <h2><a class="vps-card-link" href="/jichang/b"><span class="airport-icon">B</span>旧版机场<span class="airport-entry-cycle">年付</span></a></h2>
+        <p class="airport-entry-warning">机场已下架（网站无法访问）</p>
+        <dl><dt>套餐流量</dt><dd>500GB套餐</dd></dl>
+        <div class="vps-card-pricing"><p class="airport-entry-unavailable"><span class="sr-only">参考付款金额：</span>价格暂不可比</p></div>
+      </article></div></main>''', 'https://huarun.win/jichang');
+    final first = page.items.first;
+    expect(first.title, 'A 月付');
+    expect(first.facts['付款金额'], '≈ ¥99 1 year');
+    expect(first.price, 99);
+    final second = page.items.last;
+    expect(second.title, '旧版机场');
+    expect(second.facts['付款金额'], '价格暂不可比');
+    expect(second.price, isNull);
+    expect(second.traffic, isNull);
+    expect(second.facets['付款周期'], ['年付']);
+    expect(second.badges, ['机场已下架（网站无法访问）']);
+    expect(const SiteQuery(text: '年付 下架').apply(page.items), [second]);
+    expect(const SiteQuery(maximumPrice: 100).apply(page.items), [first]);
   });
 
   test('people, release feed, rules, articles and protocol evidence are native data', () {

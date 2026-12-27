@@ -10,6 +10,7 @@ import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/downloads.dart';
 import 'airport_catalog.dart';
+import 'airport_notice.dart';
 import 'content_image.dart';
 import 'components.dart';
 import 'detail.dart';
@@ -494,10 +495,22 @@ class _SitePageState extends State<SitePage> {
     }
   }
 
+  Future<void> _showNotice(SiteBlock notice, {SiteBlock? target}) async {
+    final link = await showAirportNotice(context, notice, target: target);
+    if (mounted && link != null) await _open(link);
+  }
+
   void _jump(SiteBlock target) {
     // Search results move away from the editor; restore the page shortcuts.
     shortcutFocus.requestFocus();
     bool contains(SiteBlock b) => b == target || b.children.any(contains);
+    final notice = _walk(document!.blocks)
+        .where((block) => block.preview != null && contains(block))
+        .firstOrNull;
+    if (notice != null) {
+      _showNotice(notice, target: target);
+      return;
+    }
     setState(() {
       search.clear();
       query = '';
@@ -1723,6 +1736,7 @@ class _SitePageState extends State<SitePage> {
           flat: true,
           appDetailStyle: true,
           serviceKind: service.kind,
+          airportPeriods: service.airportPeriods,
           airportBillingPeriod: airportBillingPeriod,
           onAirportBillingPeriod: (value) => setState(() {
             airportBillingPeriod = value;
@@ -1737,6 +1751,7 @@ class _SitePageState extends State<SitePage> {
     bool flat = false,
     bool appDetailStyle = false,
     SiteServiceKind? serviceKind,
+    List<String> airportPeriods = const [],
     String airportBillingPeriod = '全部',
     ValueChanged<String>? onAirportBillingPeriod,
   }) => Column(
@@ -1748,12 +1763,19 @@ class _SitePageState extends State<SitePage> {
           onLink: _open,
           anchors: anchors,
           expanded: expanded,
-          onExpansion: (block, value) => setState(() {
-            value ? expanded.add(block) : expanded.remove(block);
-          }),
+          onExpansion: (block, value) {
+            if (block.preview != null) {
+              _showNotice(block);
+              return;
+            }
+            setState(() {
+              value ? expanded.add(block) : expanded.remove(block);
+            });
+          },
           flat: flat,
           appDetailStyle: appDetailStyle,
           serviceKind: serviceKind,
+          airportPeriods: airportPeriods,
           airportBillingPeriod: airportBillingPeriod,
           onAirportBillingPeriod: onAirportBillingPeriod,
           sectionDivider:

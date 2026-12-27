@@ -491,6 +491,7 @@ class PublicSiteParser {
         ? const <SiteLink>[]
         : _airportCommunityLinks(root);
     final highlights = <String, String>{};
+    final airportPeriods = <String>[];
     String price = '', referencePrice = '', referenceNote = '';
     if (isVps) {
       final specs = root.querySelector('.vps-purchase-specs');
@@ -528,13 +529,19 @@ class PublicSiteParser {
       final plans = root.querySelectorAll('.airport-product-card');
       if (plans.isNotEmpty) highlights['公开套餐'] = '${plans.length} 款';
       final periods = plans
-          .map((plan) => _text(plan.querySelector('.airport-product-period')))
-          .where((text) => text.isNotEmpty)
+          .expand(_airportQuotes)
+          .map((quote) => quote.period)
+          .where((period) => period.isNotEmpty)
           .toSet();
-      if (periods.isNotEmpty) {
-        highlights['付款周期'] = periods
-            .map((text) => text.replaceFirst(RegExp(r'^/\s*'), ''))
-            .join(' · ');
+      for (final button in root.querySelectorAll(
+        '.airport-plan-filters button',
+      )) {
+        final period = _airportBillingPeriod(_text(button));
+        if (periods.remove(period)) airportPeriods.add(period);
+      }
+      airportPeriods.addAll(periods);
+      if (airportPeriods.isNotEmpty) {
+        highlights['付款周期'] = airportPeriods.join(' · ');
       }
       // Channel updates lead the content below the native identity header.
       final updates = root.querySelectorAll('.airport-channel-section');
@@ -587,6 +594,7 @@ class PublicSiteParser {
       image: image,
       purchase: purchase,
       communityLinks: communityLinks,
+      airportPeriods: airportPeriods,
       highlights: highlights,
       price: price,
       referencePrice: referencePrice,
@@ -631,6 +639,42 @@ class PublicSiteParser {
     return links;
   }
 
+  List<AirportQuote> _airportQuotes(Element plan) {
+    final reference = _text(plan.querySelector('.airport-reference-price'));
+    final options = <AirportQuote>[];
+    for (final button in plan.querySelectorAll(
+      '.airport-product-options button',
+    )) {
+      final period = _airportBillingPeriod(_text(button.querySelector('span')));
+      final amount = _text(button.querySelector('strong'));
+      if (period.isEmpty || amount.isEmpty) continue;
+      options.add((
+        period: period,
+        price: '$amount $period',
+        reference: button.attributes['aria-pressed'] == 'true' ? reference : '',
+      ));
+    }
+    if (options.isNotEmpty) return options;
+
+    final amount = _text(
+      plan.querySelector(
+        '.airport-product-amount, .airport-product-price-text',
+      ),
+    );
+    final period = _text(plan.querySelector('.airport-product-period'));
+    final price = amount.isNotEmpty
+        ? [amount, period].where((part) => part.isNotEmpty).join(' ')
+        : _text(plan.querySelector('.airport-product-price'));
+    if (price.isEmpty && period.isEmpty && reference.isEmpty) return const [];
+    return [
+      (
+        period: _airportBillingPeriod(period),
+        price: price,
+        reference: reference,
+      ),
+    ];
+  }
+
   SiteBlock _airportOffer(Element e) {
     final facts = <String, String>{};
     final facets = <String, List<String>>{};
@@ -648,18 +692,22 @@ class PublicSiteParser {
       final value = _text(valueNode);
       if (key.isNotEmpty && value.isNotEmpty) facts[key] = value;
     }
-    final amount = _text(e.querySelector('.airport-product-amount'));
-    final period = _text(e.querySelector('.airport-product-period'));
-    final price = amount.isNotEmpty && period.isNotEmpty
-        ? '$amount $period'
-        : _text(e.querySelector('.airport-product-price'));
+    final quotes = _airportQuotes(e);
+    final price = quotes
+        .map((q) => q.price)
+        .where((p) => p.isNotEmpty)
+        .join('\n');
     if (price.isNotEmpty) facts['付款金额'] = price;
-    final billing = _airportBillingPeriod(period);
-    if (billing.isNotEmpty) facets['付款周期'] = [billing];
+    final periods = quotes
+        .map((q) => q.period)
+        .where((p) => p.isNotEmpty)
+        .toSet();
+    if (periods.isNotEmpty) facets['付款周期'] = periods.toList();
     final remainder = e.clone(true);
     for (final node in remainder.querySelectorAll(
       '.airport-product-name, .airport-product-quota, .airport-product-specs, '
-      '.airport-product-price, .airport-product-monthly, .sr-only',
+      '.airport-product-price, .airport-product-monthly, .airport-reference-price, '
+      '.airport-product-options, .sr-only',
     )) {
       node.remove();
     }
@@ -671,6 +719,7 @@ class PublicSiteParser {
         url: _base.toString(),
         facts: facts,
         facets: facets,
+        airportQuotes: quotes,
       ),
       children: _children(remainder),
     );
@@ -680,8 +729,12 @@ class PublicSiteParser {
     final clean = value.replaceFirst(RegExp(r'^/\s*'), '').trim();
     return switch (clean) {
       '月' => '月付',
+      '周' => '周付',
+      '季' => '季付',
       '半年' => '半年付',
       '年' => '年付',
+      '两年' => '两年付',
+      '三年' => '三年付',
       _ => clean,
     };
   }
@@ -701,6 +754,25 @@ class PublicSiteParser {
     ];
   }
 
+  String _cardTitle(Element card) {
+    final name = _text(card.querySelector('.airport-entry-name'));
+    if (name.isNotEmpty) return name;
+    final heading = card.querySelector('h2, h3');
+    if (heading == null) return '';
+    if (!card.classes.contains('airport-entry') &&
+        heading.querySelector('.airport-entry-cycle, .airport-icon') == null) {
+      return _text(heading);
+    }
+    // Older cards put the name directly in the heading link.
+    final copy = heading.clone(true);
+    for (final node in copy.querySelectorAll(
+      '.airport-entry-cycle, .airport-icon, .airport-monogram, .sr-only, [aria-hidden="true"]',
+    )) {
+      node.remove();
+    }
+    return _text(copy);
+  }
+
   SiteItem? _item(Element card) {
     final link = card.localName == 'a' && card.attributes.containsKey('href')
         ? card
@@ -709,7 +781,7 @@ class PublicSiteParser {
             '.person-card-name a',
           );
     final url = _href(link);
-    final title = _text(card.querySelector('h2, h3'));
+    final title = _cardTitle(card);
     if (url == null || title.isEmpty) return null;
     final facts = <String, String>{};
     for (final dl in card.querySelectorAll('dl:not(.card-mobile-metrics)')) {
@@ -725,7 +797,7 @@ class PublicSiteParser {
         .querySelectorAll(
           '.badges > span, .platform-pills > span, .vps-network-badge, '
           '.person-card-category-badge, .person-card-years-badge, '
-          '.feed-kind, .feed-author-role',
+          '.feed-kind, .feed-author-role, .airport-entry-warning',
         )
         .map(_text)
         .where((s) => s.isNotEmpty)
@@ -787,21 +859,42 @@ class PublicSiteParser {
     double? memory;
     double? traffic;
     final priceNode = card.querySelector('.vps-reference-price');
-    final airportPrice = card.querySelector('.airport-product-price');
+    final airportPrice = card.querySelector(
+      '.airport-product-price, .vps-card-pricing .airport-entry-unavailable',
+    );
     if (priceNode != null) {
       facts['人民币参考价'] = _text(priceNode);
       price = _number(_text(priceNode));
     } else if (airportPrice != null) {
-      facts['付款金额'] = _text(airportPrice);
-      // Only an explicit CNY/¥ quote is comparable; never assume a currency.
-      if (_text(airportPrice).contains('¥') ||
-          _text(airportPrice).contains('CNY')) {
-        price = _number(_text(airportPrice));
+      final payment = airportPrice.clone(true);
+      for (final label in payment.querySelectorAll('.sr-only')) {
+        label.remove();
+      }
+      // Keep "¥99" and "1 year" separate for both formatting and sorting.
+      final suffix = payment.querySelector('.airport-product-period');
+      suffix?.remove();
+      final value = [
+        _text(payment),
+        _text(suffix),
+      ].where((s) => s.isNotEmpty).join(' ');
+      if (value.isNotEmpty) facts['付款金额'] = value;
+      if (!payment.classes.contains('airport-entry-unavailable')) {
+        final amount = _text(
+          payment.querySelector('.airport-product-amount') ?? payment,
+        );
+        if (amount.contains('¥') ||
+            amount.contains('￥') ||
+            amount.contains('CNY')) {
+          price = _number(amount);
+        }
       }
     }
     final quote = _text(card.querySelector('.vps-card-price'));
     if (quote.isNotEmpty) facts['官方报价'] = quote;
-    final period = _text(card.querySelector('.airport-product-period'));
+    final pricePeriod = _text(card.querySelector('.airport-product-period'));
+    final period = pricePeriod.isNotEmpty
+        ? pricePeriod
+        : _text(card.querySelector('.airport-entry-cycle'));
     if (period.isNotEmpty) facet('付款周期', [period]);
     final monthly = _text(card.querySelector('.vps-monthly'));
     final quotedPeriod = _text(card.querySelector('.vps-price-period'))

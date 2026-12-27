@@ -7,10 +7,14 @@ import 'package:huarunwin/data/site_models.dart';
 import 'package:huarunwin/data/site_parser.dart';
 import 'package:huarunwin/services/app_controller.dart';
 import 'package:huarunwin/services/downloads.dart';
+import 'package:huarunwin/ui/airport_price.dart';
 import 'package:huarunwin/ui/service_detail_components.dart';
+import 'package:huarunwin/ui/sheet_host.dart';
 import 'package:huarunwin/ui/site_page.dart';
+import 'package:huarunwin/ui/site_reader.dart';
 import 'package:huarunwin/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'site_test.dart' show fixture, walk;
@@ -86,6 +90,70 @@ void main() {
     expect(supportingText, contains('Telegram'));
     expect(supportingText, contains('割接通知'));
   });
+
+  testWidgets(
+    'airport period selection keeps each published quote with its plan',
+    (tester) async {
+      final doc = PublicSiteParser().parse(
+        '''<main><article class="detail-page airport-detail">
+      <header class="airport-detail-hero"><h1>示例机场</h1></header>
+      <section><h2>套餐</h2>
+        <fieldset class="airport-plan-filters"><button>全部</button><button>年付</button><button>月付</button></fieldset>
+        <article class="airport-product-card" id="lite">
+          <h3 class="airport-product-name">Lite</h3>
+          <p class="airport-product-price"><span class="airport-product-amount">¥2</span><span class="airport-product-period">/ 月</span></p>
+          <p class="airport-product-monthly">折算月价</p>
+          <p class="airport-reference-price">月付参考价</p>
+          <fieldset class="airport-product-options">
+            <button aria-pressed="true"><span>月付</span><strong>¥2</strong></button>
+            <button><span>年付</span><strong>¥18</strong></button>
+            <button><span>年付</span><strong>¥20</strong></button>
+          </fieldset>
+        </article>
+      </section></article></main>''',
+        'https://huarun.win/jichang/example',
+      );
+      final detail = doc.service!;
+      expect(detail.highlights['公开套餐'], '1 款');
+      expect(detail.airportPeriods, ['年付', '月付']);
+      final panel = doc.blocks.last;
+      expect(panel.containsId('lite'), isTrue);
+      expect(panel.searchable, isNot(contains('折算月价')));
+
+      var selected = '全部';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => SiteBlockView(
+                block: panel,
+                anchors: {},
+                expanded: {},
+                onLink: (_) {},
+                onExpansion: (_, _) {},
+                flat: true,
+                appDetailStyle: true,
+                serviceKind: detail.kind,
+                airportPeriods: detail.airportPeriods,
+                airportBillingPeriod: selected,
+                onAirportBillingPeriod: (value) =>
+                    setState(() => selected = value),
+              ),
+            ),
+          ),
+        ),
+      );
+      Iterable<String> prices() => tester
+          .widgetList<AirportPrice>(find.byType(AirportPrice))
+          .map((p) => p.value);
+      expect(prices(), ['¥2 月付', '¥18 年付', '¥20 年付']);
+      expect(find.text('月付参考价'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('airport-period-年付')));
+      await tester.pumpAndSettle();
+      expect(prices(), ['¥18 年付', '¥20 年付']);
+      expect(find.text('月付参考价'), findsNothing);
+    },
+  );
 
   test('multiple or missing VPS prices stay explicit and parser reuse leaves ordinary readers intact', () {
     final parser = PublicSiteParser();
@@ -170,10 +238,11 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         Widget app(double scale, Brightness brightness) => MaterialApp(
           theme: appTheme(brightness),
+          localizationsDelegates: SheetHost.localizations,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
+            child: SheetHost(child: child!),
           ),
           home: SitePage(
             url: url,
@@ -204,7 +273,40 @@ void main() {
           expect(style.textStyle!.resolve({})!.fontSize, compact ? 16 : 14);
         }
 
+        Future<void> checkNotice({required bool compact}) async {
+          if (name != 'jichang_naixi') return;
+          final preview = find.textContaining('割接通知');
+          expect(tester.widget<Text>(preview).maxLines, 2);
+          final position = tester.getTopLeft(preview);
+          await tester.tap(preview);
+          await tester.pumpAndSettle();
+          final sheet = find.byType(prism.NestedPagedSheet);
+          expect(sheet, findsOneWidget);
+          expect(
+            find.byType(prism.SideSheet),
+            compact ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: sheet,
+              matching: find.textContaining('感谢大家的理解与支持', findRichText: true),
+            ),
+            findsOneWidget,
+          );
+          if (compact) {
+            await tester.binding.handlePopRoute();
+          } else {
+            await tester.tap(
+              find.descendant(of: sheet, matching: find.byTooltip('关闭')),
+            );
+          }
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          expect(tester.getTopLeft(preview), position);
+        }
+
         checkActionColors(compact: false);
+        await checkNotice(compact: false);
         expect(tester.takeException(), isNull);
         for (final size in [const Size(390, 844), const Size(320, 740)]) {
           tester.view.physicalSize = size;
@@ -217,6 +319,7 @@ void main() {
         await tester.pumpWidget(app(1, Brightness.light));
         await tester.pumpAndSettle();
         checkActionColors(compact: true);
+        await checkNotice(compact: true);
         expect(find.byTooltip('查找正文'), findsNothing);
         await tester.drag(
           find.byKey(const ValueKey('site-content-scroll')),
