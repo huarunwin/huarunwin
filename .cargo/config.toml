@@ -1,0 +1,4 @@
+# Flutter's native hook supplies per-target path remaps. Cargo combines those
+# flags with this Android-only linker setting, including for libnative.so.
+[target.'cfg(target_os = "android")']
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
