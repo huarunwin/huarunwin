@@ -57,6 +57,8 @@ Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName
 
 构建前运行 [FlClash 固定版本检查](../tool/ci/check_flclash.py)，核对[适配规范](flclash-adaptation.md)中的比较链接、子模块和离线许可。Android 包中的 `third_party/FlClash/pubspec.yaml` 须与检出的版本文件逐字节相同，代理从中读取自身版本。
 
+Android 内核和 APK 构建均通过 `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager` 安装固定版本的 SDK 组件。托管镜像预装了命令行工具，但工作流的 PATH 不一定包含该目录。
+
 `android-core` 在三个独立的 `macos-15` 作业中按架构构建 Concord、Go 模块和 FlClash JNI，采用[本地相同的脚本](../tool/build_proxy_android.py)和固定工具链。脚本检查上游归档 SHA-256、锁定版本、构建清单及 ELF 段对齐。Android 作业递归检出子模块，下载本次运行的内核库，再由 Flutter 原生钩子编译 Fork 的 Rust 插件。签名后通过 `zipalign -c -P 16 4` 检查 APK 的 ZIP 对齐，再核对包中的 Flutter 引擎、应用、三个内核库、FlClash 原生插件及 SQLite 是否齐全。检查包中所有原生库的 ELF 类型及每个 LOAD 段的对齐。按 [Android 页大小说明](https://developer.android.com/guide/practices/page-sizes)，`arm64-v8a` 和 `x86_64` 的所有库至少按 16 KiB 对齐。`armeabi-v7a` 的 Concord、tsnet 和 JNI 仍要求至少 16 KiB，其余 32 位库至少 4 KiB。检查使用 NDK 的 `llvm-readelf`，包括插件带入的库。核对 Flutter 资源和内核中包含同一份固定根证书包。另核对唯一声明 VPN 动作的服务为 `com.follow.clash.service.VpnService`、绑定权限及非导出设置，并将 GPL、第三方声明和隐私说明逐字节与本次源码对照。
 
 发布说明链接构建提交、对应的客户端源码 ZIP 以及同版本的 `*-proxy-source.tar.gz`。后者由 [package_proxy_sources.py](../tool/package_proxy_sources.py) 按客户端固定的 Git 子模块提交归档 FlClash 适配分支，核对其中的 Concord、Prism UI 指针，并收集两者、Gson 2.14.0、Concord、JNI 与原生插件依赖的 Cargo 包以及 Go 的已校验源码归档，另含构建说明、许可索引、上游声明和内部 SHA-256 清单。客户端源码 ZIP 包含宿主适配、JNI 和构建脚本，子模块源码从配套附件恢复，见[运行与构建](development.md)。归档不包含工作目录、构建缓存、签名材料或编译出来的内核库。新增的源码附件不用于客户端安装或更新。

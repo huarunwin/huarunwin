@@ -17,10 +17,10 @@ fvm flutter build ios --simulator --no-codesign
 
 ## Android
 
-先安装 Python 3.9 或更高版本、Rustup、Go 1.27.3、Android SDK 和 JDK。以下命令用于 macOS 构建主机，使用含 libclang 的完整 Xcode。Android 工具通过 `ANDROID_HOME` 定位，确保 `sdkmanager`、`rustup` 和 `go` 在 PATH 上。
+先安装 Python 3.9 或更高版本、Rustup、Go 1.27.3、Android SDK 和 JDK。以下命令用于 macOS 构建主机，使用含 libclang 的完整 Xcode。Android 工具通过 `ANDROID_HOME` 定位，安装 Android SDK Command-line Tools（latest），确保 `rustup` 和 `go` 在 PATH 上。
 
 ```sh
-sdkmanager --install 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
 export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 rustup toolchain install 1.100.0 --profile minimal --component rustfmt \
   --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
