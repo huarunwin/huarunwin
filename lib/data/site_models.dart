@@ -77,6 +77,8 @@ class SiteBlock {
       item.date,
       ...item.badges,
       for (final fact in item.facts.entries) '${fact.key} ${fact.value}',
+      for (final quote in item.airportQuotes)
+        if (quote.reference.isNotEmpty) quote.reference,
     ],
     for (final row in rows)
       for (final cell in row) cell.map((r) => r.text).join(),
@@ -86,6 +88,9 @@ class SiteBlock {
   bool containsId(String target) =>
       id == target || children.any((b) => b.containsId(target));
 }
+
+/// One published payment option. A plan can have multiple prices for the same period.
+typedef AirportQuote = ({String period, String price, String reference});
 
 class SiteItem {
   const SiteItem({
@@ -97,6 +102,7 @@ class SiteItem {
     this.badges = const [],
     this.facts = const {},
     this.facets = const {},
+    this.airportQuotes = const [],
     this.actions = const [],
     this.price,
     this.memory,
@@ -111,14 +117,22 @@ class SiteItem {
   final List<String> badges;
   final Map<String, String> facts;
   final Map<String, List<String>> facets;
+  final List<AirportQuote> airportQuotes;
   final List<SiteLink> actions;
   // Only explicitly published numeric values are populated. Unknown is null.
   final double? price, memory, traffic, stars;
   final String byline, date;
   final DateTime? publishedAt;
-  String get searchable =>
-      '$title $subtitle $summary $byline $date ${badges.join(' ')} ${facts.entries.map((e) => '${e.key} ${e.value}').join(' ')}'
-          .toLowerCase();
+  String get searchable => [
+    title,
+    subtitle,
+    summary,
+    byline,
+    date,
+    ...badges,
+    ...?facets['付款周期'],
+    for (final entry in facts.entries) '${entry.key} ${entry.value}',
+  ].join(' ').toLowerCase();
 }
 
 class SiteDocument {
@@ -188,6 +202,7 @@ class SiteServiceDetails {
     this.image,
     this.purchase,
     this.communityLinks = const [],
+    this.airportPeriods = const [],
     this.highlights = const {},
     this.price = '',
     this.referencePrice = '',
@@ -200,6 +215,7 @@ class SiteServiceDetails {
   final String? image;
   final SiteLink? purchase;
   final List<SiteLink> communityLinks;
+  final List<String> airportPeriods;
   final Map<String, String> highlights;
   // Kept in the document's block tree so search, anchors and link sharing work.
   final SiteBlock overview;

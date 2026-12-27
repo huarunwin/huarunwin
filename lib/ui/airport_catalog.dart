@@ -15,6 +15,7 @@ class AirportCatalog extends ServiceCatalog {
     required super.onOpen,
     required super.actions,
     required super.footer,
+    super.showHeader,
     super.hasSnapshot,
     super.switchingDirectory,
     super.message,

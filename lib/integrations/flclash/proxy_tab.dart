@@ -2,18 +2,18 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/embedded.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/compact_navigation.dart';
 
+export 'package:fl_clash/embedded.dart' show EmbeddedTabs, PageLabel;
+
 const _channel = MethodChannel('win.huarun/flclash');
 
 ProxyDashboard? createProxyTab() {
   if (Platform.isAndroid) {
-    final connected = ValueNotifier(false);
     final open = ValueNotifier(false);
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'open') open.value = true;
@@ -23,21 +23,12 @@ ProxyDashboard? createProxyTab() {
         if (value == true) open.value = true;
       }),
     );
-    return (
-      page: _ProxyTab(connected: connected),
-      connected: connected,
-      open: open,
-    );
+    return (page: const _ProxyTab(), open: open);
   }
   return null;
 }
 
-/// Navigation observes only the connection, not per-second dashboard metrics.
-typedef ProxyDashboard = ({
-  Widget page,
-  ValueListenable<bool>? connected,
-  ValueNotifier<bool>? open,
-});
+typedef ProxyDashboard = ({Widget page, ValueNotifier<bool>? open});
 
 bool resumeProxy(SharedPreferences prefs) => EmbeddedFlClash.canResume(prefs);
 
@@ -47,9 +38,11 @@ class ProxyViewport extends StatelessWidget {
     required this.active,
     required this.sidebar,
     required this.dock,
+    this.tabs,
     required this.child,
   });
 
+  final EmbeddedTabs? tabs;
   final bool active;
   final Widget? sidebar;
   final Widget? dock;
@@ -82,6 +75,7 @@ class ProxyViewport extends StatelessWidget {
             onNotification: (_) => true,
             child: EmbeddedNavigation(
               visible: visible,
+              tabs: tabs,
               frame: (page) => _ProxyHome(
                 sidebar: sidebar == null ? null : navigation,
                 dock: dock == null ? null : navigation,
@@ -144,8 +138,7 @@ class _ProxyHome extends StatelessWidget {
 }
 
 class _ProxyTab extends StatefulWidget {
-  const _ProxyTab({required this.connected});
-  final ValueNotifier<bool> connected;
+  const _ProxyTab();
 
   @override
   State<_ProxyTab> createState() => _ProxyTabState();
@@ -162,16 +155,13 @@ class _ProxyTabState extends State<_ProxyTab> {
     versionAsset: 'third_party/FlClash/pubspec.yaml',
     clearDataTip: '将删除代理模块的配置、设置和本地记录，保留华润赢其他数据。清理后可重新打开代理。',
     clearPreferencesTip: '代理设置无法读取。要重置代理设置吗？订阅文件和其他业务数据会保留。',
-    onConnected: (value) {
-      if (mounted && !_closed) widget.connected.value = value;
-    },
+    onConnected: (_) {},
     onExit: _close,
   );
 
   void _close() {
     if (!mounted || _closed) return;
     _generation++;
-    widget.connected.value = false;
     setState(() {
       _page = null;
       _closed = true;

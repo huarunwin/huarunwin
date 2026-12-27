@@ -2,12 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../data/models.dart';
 import '../data/catalog_filters.dart';
 import '../data/site_parser.dart';
 import '../integrations/flclash/proxy_tab.dart'
-    show ProxyDashboard, ProxyViewport, resumeProxy;
+    show EmbeddedTabs, PageLabel, ProxyDashboard, ProxyViewport, resumeProxy;
 import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/download_platform.dart';
@@ -24,6 +25,7 @@ import 'site_page.dart';
 import 'sidebar.dart';
 import 'compact_navigation.dart';
 import 'navigation_icon.dart';
+import 'navigation_mode.dart';
 import 'page_components.dart';
 
 export '../integrations/flclash/proxy_tab.dart' show ProxyDashboard;
@@ -44,19 +46,108 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-enum _Section { discover, library, vps, airport, proxy, settings, other }
+enum _Section {
+  discover,
+  library,
+  vps,
+  airport,
+  proxy,
+  settings,
+  other,
+  proxies,
+  profiles,
+  requests,
+  logs,
+  usage,
+  resources,
+  dns;
+
+  PageLabel? get page => switch (this) {
+    proxy => PageLabel.dashboard,
+    settings => PageLabel.tools,
+    proxies => PageLabel.proxies,
+    profiles => PageLabel.profiles,
+    requests => PageLabel.requests,
+    logs => PageLabel.logs,
+    usage => PageLabel.usage,
+    resources => PageLabel.resources,
+    dns => PageLabel.dns,
+    _ => null,
+  };
+
+  static _Section fromPage(PageLabel page) =>
+      values.firstWhere((section) => section.page == page);
+}
 
 class _HomePageState extends State<HomePage> {
   static const _proxyLabel = '翻墙';
+  static const _proxyIcon = NavigationIcon.cat(key: ValueKey('nav-proxy-cat'));
+  static const _modeKey = 'navigationMode';
+  HomeNavigationMode _mode = HomeNavigationMode.regular;
+  bool get _canSwitch =>
+      _hasProxy && defaultTargetPlatform == TargetPlatform.android;
+  bool get _priority => _canSwitch && _mode == HomeNavigationMode.proxyFirst;
+  String get _lastTabKey => _priority ? 'lastProxyHomeTab' : 'lastHomeTab';
+  List<PageLabel>? _pages;
+  bool get _proxyActive =>
+      section == _Section.proxy ||
+      (_priority &&
+          section.page != null &&
+          (section != _Section.settings || _pages != null));
+  _Section get _destination =>
+      _priority && _isMobileContent ? _Section.discover : section;
+  static const _proxyDestinations = {
+    _Section.proxy: NavigationDestination(icon: _proxyIcon, label: '仪表盘'),
+    _Section.proxies: NavigationDestination(
+      icon: Icon(Icons.hub_outlined),
+      label: '代理',
+    ),
+    _Section.profiles: NavigationDestination(
+      icon: Icon(Icons.description_outlined),
+      label: '配置',
+    ),
+    _Section.requests: NavigationDestination(
+      icon: Icon(Icons.swap_vert_rounded),
+      label: '请求',
+    ),
+    _Section.logs: NavigationDestination(
+      icon: Icon(Icons.receipt_long_outlined),
+      label: '日志',
+    ),
+    _Section.usage: NavigationDestination(
+      icon: Icon(Icons.bar_chart_rounded),
+      label: '流量统计',
+    ),
+    _Section.resources: NavigationDestination(
+      icon: Icon(Icons.folder_outlined),
+      label: '资源',
+    ),
+    _Section.dns: NavigationDestination(
+      icon: Icon(Icons.dns_outlined),
+      label: 'DNS',
+    ),
+  };
+  Map<_Section, NavigationDestination> get _primaryPages {
+    final pages = _pages ?? const [PageLabel.dashboard, PageLabel.profiles];
+    return {
+      for (final tab in pages.map(_Section.fromPage))
+        if (tab != _Section.settings) tab: _proxyDestinations[tab]!,
+    };
+  }
+
+  static const _homeTabs = {
+    _Section.discover,
+    _Section.vps,
+    _Section.airport,
+    _Section.proxy,
+    _Section.settings,
+  };
   _Section section = _Section.discover;
   _Section _beforeLibrary = _Section.discover;
   bool _proxyVisited = false;
   bool get _hasProxy =>
       widget.proxyDashboard != null &&
       defaultTargetPlatform != TargetPlatform.iOS;
-  bool get _proxyConnected =>
-      _hasProxy && widget.proxyDashboard?.connected?.value == true;
-  String? get _proxyStatus => _proxyConnected ? '已连接' : null;
   String sitePath = '/vps';
   String query = '', source = '全部';
   String core = '全部', price = '全部';
@@ -78,6 +169,9 @@ class _HomePageState extends State<HomePage> {
   String? _expandedSidebarGroup = 'applications';
   late bool _sidebarExpanded;
   int _mobileTab = 0;
+  final _directoriesKey = GlobalKey(debugLabel: 'home-directories');
+  final _vpsKey = GlobalKey<SitePageState>();
+  final _airportKey = GlobalKey<SitePageState>();
   final _visitedMobileTabs = <int>{0};
   String _historyPath = '/people';
   bool _libraryVisited = false;
@@ -118,12 +212,80 @@ class _HomePageState extends State<HomePage> {
         widget.controller.preferences.getBool('sidebarExpanded') ?? true;
     widget.libraryRequests?.addListener(_showDownloads);
     _proxyVisited = _hasProxy && resumeProxy(widget.controller.preferences);
+    if (_canSwitch &&
+        widget.controller.preferences.get(_modeKey) ==
+            HomeNavigationMode.proxyFirst.name) {
+      _mode = HomeNavigationMode.proxyFirst;
+      _proxyVisited = true;
+    }
+    _restoreTab();
     _listenForProxyRequest();
     if (device != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_loadMetadata());
       });
     }
+  }
+
+  void _restoreTab() {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    if (_hasProxy && widget.proxyDashboard?.open?.value == true) {
+      _activateTab(_Section.proxy);
+      return;
+    }
+    final saved = widget.controller.preferences.get(_lastTabKey);
+    if (_priority) {
+      final tab = _Section.values
+          .where(
+            (tab) =>
+                tab.name == saved &&
+                (tab == _Section.discover || tab.page != null),
+          )
+          .firstOrNull;
+      _activateTab(tab ?? _Section.proxy);
+      return;
+    }
+    final tab = _homeTabs.where((tab) => tab.name == saved).firstOrNull;
+    _activateTab(
+      tab == null || (tab == _Section.proxy && !_hasProxy)
+          ? _Section.discover
+          : tab,
+    );
+  }
+
+  void _rememberTab() {
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        !(_homeTabs.contains(section) || _priority && section.page != null)) {
+      return;
+    }
+    final prefs = widget.controller.preferences;
+    if (prefs.get(_lastTabKey) != _destination.name) {
+      unawaited(prefs.setString(_lastTabKey, _destination.name));
+    }
+  }
+
+  void _changeMode(HomeNavigationMode mode) {
+    if (!_canSwitch || mode == _mode) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _mode = mode;
+      _pages = null;
+      if (_priority) _proxyVisited = true;
+    });
+    unawaited(widget.controller.preferences.setString(_modeKey, mode.name));
+  }
+
+  void _updatePages(List<PageLabel>? pages) {
+    if (!mounted || !_priority || listEquals(_pages, pages)) return;
+    setState(() {
+      _pages = pages;
+      bool missing(_Section tab) =>
+          tab.page != null &&
+          tab != _Section.settings &&
+          !(pages?.contains(tab.page) ?? false);
+      if (missing(section)) section = _Section.proxy;
+      if (missing(_beforeLibrary)) _beforeLibrary = _Section.proxy;
+    });
   }
 
   void _listenForProxyRequest() {
@@ -141,7 +303,7 @@ class _HomePageState extends State<HomePage> {
     if (!_hasProxy || open == null || !open.value) return;
     open.value = false;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _selectTab(_Section.proxy);
+    _selectTab(_Section.proxy, remember: false);
   }
 
   void _contentChanged() {
@@ -171,11 +333,15 @@ class _HomePageState extends State<HomePage> {
     }
     if (!_hasProxy && _proxyVisited) {
       _proxyVisited = false;
-      if (section == _Section.proxy) {
+      _pages = null;
+      _mode = HomeNavigationMode.regular;
+      if (section.page != null && section != _Section.settings) {
         section = _Section.discover;
         _mobileTab = 0;
       }
-      if (_beforeLibrary == _Section.proxy) _beforeLibrary = _Section.discover;
+      if (_beforeLibrary.page != null && _beforeLibrary != _Section.settings) {
+        _beforeLibrary = _Section.discover;
+      }
     }
     if (oldWidget.libraryRequests != widget.libraryRequests) {
       oldWidget.libraryRequests?.removeListener(_showDownloads);
@@ -200,11 +366,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      widget.controller,
-      widget.downloads,
-      if (_hasProxy) widget.proxyDashboard!.connected,
-    ]),
+    listenable: Listenable.merge([widget.controller, widget.downloads]),
     builder: (context, _) {
       final desktop = MediaQuery.sizeOf(context).width >= 900;
       final mobileTabs = _usesMobileTabs;
@@ -214,7 +376,7 @@ class _HomePageState extends State<HomePage> {
           !desktop &&
           !standaloneLibrary &&
           MediaQuery.viewInsetsOf(context).bottom == 0;
-      final proxyActive = section == _Section.proxy;
+      final proxyActive = _proxyActive;
       final host = Scaffold(
         extendBody: floatingDock,
         body: PageBottomInset(
@@ -260,6 +422,18 @@ class _HomePageState extends State<HomePage> {
             if (_proxyVisited)
               ProxyViewport(
                 active: proxyActive,
+                tabs: !_priority
+                    ? null
+                    : EmbeddedTabs(
+                        selected: section.page ?? PageLabel.dashboard,
+                        wide: desktop,
+                        onItems: _updatePages,
+                        onSelected: (page) => _selectTab(
+                          _Section.fromPage(page),
+                          remember: false,
+                        ),
+                        settingsBuilder: _combinedSettings,
+                      ),
                 sidebar: desktop ? _sidebar(context) : null,
                 dock: floatingDock ? _navigation(mobileTabs) : null,
                 child: widget.proxyDashboard!.page,
@@ -272,12 +446,13 @@ class _HomePageState extends State<HomePage> {
 
   Widget _navigation(bool mobileTabs) {
     final destinations = <_Section, NavigationDestination>{
+      if (_priority) ..._primaryPages,
       _Section.discover: const NavigationDestination(
         icon: NavigationIcon.discovery(),
         label: '发现',
       ),
       if (!_hasProxy) _Section.library: _libraryDestination(),
-      if (mobileTabs) ...{
+      if (mobileTabs && !_priority) ...{
         _Section.vps: const NavigationDestination(
           icon: NavigationIcon.cloud(),
           label: 'VPS',
@@ -287,11 +462,10 @@ class _HomePageState extends State<HomePage> {
           label: '机场',
         ),
       },
-      if (_hasProxy)
-        _Section.proxy: NavigationDestination(
-          icon: _proxyIcon(),
+      if (_hasProxy && !_priority)
+        _Section.proxy: const NavigationDestination(
+          icon: _proxyIcon,
           label: _proxyLabel,
-          tooltip: _proxyStatus,
         ),
       _Section.settings: const NavigationDestination(
         icon: NavigationIcon.settings(),
@@ -300,11 +474,11 @@ class _HomePageState extends State<HomePage> {
     };
     final tabs = destinations.keys.toList();
     return CompactNavigation(
-      selectedIndex: destinations.containsKey(section)
-          ? tabs.indexOf(section)
+      selectedIndex: destinations.containsKey(_destination)
+          ? tabs.indexOf(_destination)
           : 0,
       destinations: destinations.values.toList(),
-      onSelected: (index) => _selectTab(tabs[index]),
+      onSelected: (index) => _selectPrimary(tabs[index]),
     );
   }
 
@@ -318,22 +492,28 @@ class _HomePageState extends State<HomePage> {
     final libraryIndex = _mobilePaths.length;
     final secondaryIndex = libraryIndex + 1;
     final activeIndex = switch (section) {
-      _Section.proxy => null,
+      _ when _proxyActive => null,
       _Section.library => libraryIndex,
       _ when _isMobileContent => _mobileTab,
       _ => secondaryIndex,
     };
+    // The three directories share one slot. Other destinations keep their path IDs.
+    final slots = [0, for (var i = 3; i <= secondaryIndex; i++) i];
+    final activeSlot = activeIndex != null && activeIndex <= 2
+        ? 0
+        : activeIndex;
     return IndexedStack(
-      index: activeIndex,
+      index: activeSlot == null ? null : slots.indexOf(activeSlot),
       sizing: StackFit.expand,
       children: [
-        for (var index = 0; index <= secondaryIndex; index++)
+        for (final index in slots)
           TickerMode(
-            enabled: index == activeIndex,
+            enabled: index == activeSlot,
             child: ExcludeFocus(
-              excluding: index != activeIndex,
+              excluding: index != activeSlot,
               child: PrimaryScrollController.none(
                 child: switch (index) {
+                  0 => _directories(context, desktop, activeIndex),
                   _ when index == libraryIndex =>
                     _libraryVisited
                         ? AppLibraryPage(
@@ -350,7 +530,6 @@ class _HomePageState extends State<HomePage> {
                   _ when index == secondaryIndex => _secondaryPage(),
                   _ when !_visitedMobileTabs.contains(index) =>
                     const SizedBox.shrink(),
-                  0 => _catalog(context, desktop),
                   _ => SitePage(
                     key: ValueKey(
                       index == 4 ? _historyPath : _mobilePaths[index],
@@ -373,11 +552,148 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _secondaryPage() => switch (section) {
-    _Section.settings => SettingsPage(
+  Widget _directories(BuildContext context, bool desktop, int? activeIndex) {
+    final shared = _priority && !desktop;
+    final selected = _mobileTab <= 2 ? _mobileTab : 0;
+    final directories = IndexedStack(
+      key: _directoriesKey,
+      index: selected,
+      sizing: StackFit.expand,
+      children: [
+        for (var index = 0; index < 3; index++)
+          TickerMode(
+            enabled: index == selected,
+            child: ExcludeFocus(
+              excluding: index != selected,
+              child: _directory(context, desktop, index, activeIndex, shared),
+            ),
+          ),
+      ],
+    );
+    if (!shared) return directories;
+    final compact = MediaQuery.sizeOf(context).width < compactLayoutBreakpoint;
+    final padding = compact ? 16.0 : 32.0;
+    final inset = PageSafeArea.topInsetOf(context);
+    return RefreshIndicator(
+      edgeOffset: inset,
+      // The outer view starts the drag, but the inner list receives overscroll.
+      notificationPredicate: (notification) =>
+          notification.depth == 0 ||
+          (notification.depth == 1 &&
+              notification is OverscrollNotification &&
+              notification.metrics.axis == Axis.vertical),
+      onRefresh: () async {
+        switch (selected) {
+          case 1:
+            await _vpsKey.currentState?.refresh();
+          case 2:
+            await _airportKey.currentState?.refresh();
+          default:
+            await _refresh();
+        }
+      },
+      child: NestedScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        headerSliverBuilder: (context, _) => [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                padding,
+                inset + (compact ? 16 : 34),
+                padding,
+                12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PageHeader(
+                    title: '发现',
+                    titleStyle: Theme.of(context).textTheme.headlineMedium,
+                    actions: [_libraryAction()],
+                  ),
+                  _discoverTabs(selected),
+                ],
+              ),
+            ),
+          ),
+        ],
+        body: directories,
+      ),
+    );
+  }
+
+  Widget _directory(
+    BuildContext context,
+    bool desktop,
+    int index,
+    int? activeIndex,
+    bool shared,
+  ) {
+    if (!_visitedMobileTabs.contains(index)) return const SizedBox.shrink();
+    final page = index == 0
+        ? _catalog(context, desktop, shared: shared)
+        : KeyedSubtree(
+            key: PageStorageKey(_mobilePaths[index]),
+            child: SitePage(
+              key: index == 1 ? _vpsKey : _airportKey,
+              url: '${SiteRoutes.origin}${_mobilePaths[index]}',
+              embedded: true,
+              active: index == activeIndex,
+              controller: widget.controller,
+              downloads: widget.downloads,
+              showCatalogHeader: !shared,
+            ),
+          );
+    // Only the selected list participates in the shared header's scrolling.
+    return Builder(
+      builder: (context) => shared && index == _mobileTab
+          ? PrimaryScrollController(
+              controller: PrimaryScrollController.of(context),
+              child: page,
+            )
+          : PrimaryScrollController.none(child: page),
+    );
+  }
+
+  final _settingsStorage = PageStorageBucket();
+
+  Widget _settings({Widget? tools}) => PageStorage(
+    bucket: _settingsStorage,
+    child: SettingsPage(
+      key: const PageStorageKey('home-settings'),
       controller: widget.controller,
       downloads: widget.downloads,
+      mode: _mode,
+      onModeChanged: _canSwitch ? _changeMode : null,
+      hostContext: tools == null ? null : context,
+      proxyTools: tools,
     ),
+  );
+
+  Widget _combinedSettings(BuildContext proxyContext, Widget tools) {
+    final inset = MediaQuery.paddingOf(proxyContext).bottom;
+    return Localizations.override(
+      context: context,
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: PageBottomInset(
+          inset: inset,
+          child: PageSafeArea(
+            bottom: false,
+            child: _settings(
+              tools: Localizations.override(
+                context: proxyContext,
+                child: tools,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _secondaryPage() => switch (section) {
+    _Section.settings when !_proxyActive => _settings(),
     _Section.other when !_isMobileContent => SitePage(
       key: ValueKey(sitePath),
       url: '${SiteRoutes.origin}$sitePath',
@@ -389,25 +705,45 @@ class _HomePageState extends State<HomePage> {
     _ => const SizedBox.shrink(),
   };
 
-  void _selectTab(_Section tab) {
+  void _selectPrimary(_Section tab) {
+    if (_priority && tab == _Section.discover) {
+      tab = switch (_mobileTab) {
+        1 => _Section.vps,
+        2 => _Section.airport,
+        _ => _Section.discover,
+      };
+    }
+    _selectTab(tab);
+  }
+
+  void _selectTab(_Section tab, {bool remember = true}) {
     if (tab == section) return;
+    if (tab == _Section.library) {
+      _selectLibrary();
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    _changeFilters(() => _activateTab(tab));
+    if (remember) _rememberTab();
+  }
+
+  void _activateTab(_Section tab) {
     switch (tab) {
-      case _Section.library:
-        _selectLibrary();
       case _Section.vps:
-        _selectSitePath('/vps');
+        _setSitePath('/vps');
       case _Section.airport:
-        _selectSitePath('/jichang');
+        _setSitePath('/jichang');
       case _Section.discover:
-      case _Section.proxy:
+        _mobileTab = 0;
+        section = tab;
       case _Section.settings:
-        FocusScope.of(context).unfocus();
-        _changeFilters(() {
-          if (tab == _Section.proxy) _proxyVisited = true;
-          section = tab;
-        });
+        section = tab;
+      case _Section.library:
       case _Section.other:
         throw ArgumentError.value(tab);
+      default:
+        _proxyVisited = true;
+        section = tab;
     }
   }
 
@@ -415,6 +751,38 @@ class _HomePageState extends State<HomePage> {
     FocusScope.of(context).unfocus();
     _changeFilters(() => section = _beforeLibrary);
   }
+
+  Widget _discoverTabs(int index) {
+    const segments = [
+      (_Section.discover, '应用'),
+      (_Section.vps, 'VPS'),
+      (_Section.airport, '机场'),
+    ];
+    final colors = Theme.of(context).colorScheme;
+    final theme = prism.Theme.of(context);
+    return prism.Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: colors.primary,
+          onPrimary: colors.onPrimary,
+          onSurfaceVariant: colors.onSurfaceVariant,
+          surfaceBright: colors.surfaceContainerHigh,
+          surfaceContainer: colors.surfaceContainer,
+        ),
+      ),
+      child: prism.SegmentedControl<_Section>(
+        segments: segments,
+        value: segments[index].$1,
+        onChanged: _selectTab,
+      ),
+    );
+  }
+
+  Widget _libraryAction() => IconButton(
+    tooltip: '应用库',
+    onPressed: _selectLibrary,
+    icon: _libraryIcon(),
+  );
 
   Widget _historyNavigation() => Semantics(
     container: true,
@@ -458,19 +826,6 @@ class _HomePageState extends State<HomePage> {
   int get _activeDownloads =>
       widget.downloads.tasks.where((task) => task.busy).length;
 
-  Widget _proxyIcon() => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      const NavigationIcon.cat(key: ValueKey('nav-proxy-cat')),
-      if (_proxyConnected)
-        const Positioned(
-          right: -4,
-          top: -2,
-          child: Badge(backgroundColor: Colors.green, smallSize: 8),
-        ),
-    ],
-  );
-
   Widget _libraryIcon() => Badge.count(
     count: _activeDownloads,
     isLabelVisible: _activeDownloads > 0,
@@ -510,15 +865,24 @@ class _HomePageState extends State<HomePage> {
     expanded: _sidebarExpanded,
     onToggle: _toggleSidebar,
     entries: [
+      if (_priority)
+        for (final entry in _primaryPages.entries)
+          _nav(
+            entry.value.label,
+            entry.value.icon,
+            section == entry.key,
+            () => _selectTab(entry.key),
+            key: ValueKey('nav-${entry.key.name}'),
+          ),
       _navGroup(
         id: 'applications',
         title: '发现',
         icon: Icons.grid_view_rounded,
-        active: section == _Section.discover,
+        active: _destination == _Section.discover,
         onSelectFirst: () => _selectApplicationType(null),
         children: [
           _nav(
-            '全部',
+            _priority ? '全部应用' : '全部',
             const Icon(Icons.apps_rounded),
             section == _Section.discover && applicationType == null,
             () => _selectApplicationType(null),
@@ -541,6 +905,10 @@ class _HomePageState extends State<HomePage> {
               key: ValueKey('nav-type-${type.value}'),
               nested: true,
             ),
+          if (_priority) ...[
+            _siteNav('/vps', nested: true),
+            _siteNav('/jichang', nested: true),
+          ],
         ],
       ),
       const SizedBox(height: 12),
@@ -552,21 +920,19 @@ class _HomePageState extends State<HomePage> {
         key: const ValueKey('nav-library'),
         count: _activeDownloads,
       ),
-      _siteNav('/vps'),
-      _siteNav('/jichang'),
-      if (_hasProxy)
+      if (!_priority) ...[_siteNav('/vps'), _siteNav('/jichang')],
+      if (_hasProxy && !_priority)
         _nav(
           _proxyLabel,
-          _proxyIcon(),
+          _proxyIcon,
           section == _Section.proxy,
           () => _selectTab(_Section.proxy),
           key: const ValueKey('nav-proxy'),
-          status: _proxyStatus,
         ),
     ],
     footer: [
       _nav(
-        '偏好设置',
+        _priority ? '设置' : '偏好设置',
         const Icon(Icons.tune_rounded),
         section == _Section.settings,
         () => _selectTab(_Section.settings),
@@ -639,9 +1005,7 @@ class _HomePageState extends State<HomePage> {
     bool nested = false,
     bool? expanded,
     int count = 0,
-    String? status,
   }) => Semantics(
-    value: status,
     key: key,
     container: true,
     selected: selected,
@@ -657,7 +1021,7 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
-  Widget _catalog(BuildContext context, bool desktop) {
+  Widget _catalog(BuildContext context, bool desktop, {required bool shared}) {
     final compact = MediaQuery.sizeOf(context).width < 600;
     final currentPlatform = runningDownloadPlatform;
     final platformOptions = List.of(catalogPlatforms);
@@ -730,30 +1094,26 @@ class _HomePageState extends State<HomePage> {
         Padding(
           padding: EdgeInsets.fromLTRB(
             padding,
-            (compact ? 16 : 34) + PageSafeArea.topInsetOf(context),
+            shared ? 0 : (compact ? 16 : 34) + PageSafeArea.topInsetOf(context),
             padding,
             16,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PageHeader(
-                title: title,
-                titleStyle: Theme.of(context).textTheme.headlineMedium,
-                actions: [
-                  if (!desktop && _hasProxy)
-                    IconButton(
-                      tooltip: '应用库',
-                      onPressed: _selectLibrary,
-                      icon: _libraryIcon(),
+              if (!shared)
+                PageHeader(
+                  title: title,
+                  titleStyle: Theme.of(context).textTheme.headlineMedium,
+                  actions: [
+                    if (!desktop && _hasProxy) _libraryAction(),
+                    RefreshIconButton(
+                      tooltip: '刷新目录',
+                      loading: controller.loading || scopeLoading,
+                      onPressed: _refresh,
                     ),
-                  RefreshIconButton(
-                    tooltip: '刷新目录',
-                    loading: controller.loading || scopeLoading,
-                    onPressed: _refresh,
-                  ),
-                ],
-              ),
+                  ],
+                ),
               CatalogSearchPanel(
                 grouped: !compact,
                 builder: (context) => Column(
@@ -841,102 +1201,104 @@ class _HomePageState extends State<HomePage> {
           ),
       ],
     );
+    final list = CustomScrollView(
+      key: PageStorageKey(
+        'catalog-$applicationType-${controller.catalogPlatform}',
+      ),
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(child: header),
+        if (filtered.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child:
+                (controller.loading && all.isEmpty) ||
+                    ((corePending || devicePending) && scopeLoading)
+                ? const Center(child: CircularProgressIndicator())
+                : controller.error != null && all.isEmpty
+                ? EmptyState(
+                    icon: Icons.cloud_off_rounded,
+                    title: '暂时无法连接',
+                    message: controller.error!,
+                    action: FilledButton(
+                      onPressed: () => controller.load(refresh: true),
+                      child: const Text('重新加载'),
+                    ),
+                  )
+                : sort == CatalogSort.stars &&
+                      _matchingApps(unsorted: true).isNotEmpty
+                ? EmptyState(
+                    icon: Icons.bar_chart_rounded,
+                    title: '暂无所选周期的开源统计',
+                    message:
+                        '当前筛选范围没有可用的${starPeriod.label}新增 Star${starMetric == CatalogStarMetric.share ? '比例' : '数'}，可选择其他周期或切换排序。',
+                    action: TextButton(
+                      onPressed: () => _changeFilters(
+                        () => sort = CatalogSort.comprehensive,
+                      ),
+                      child: const Text('切回综合'),
+                    ),
+                  )
+                : EmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: '没有找到匹配的应用',
+                    message: '试试其他关键词，或调整筛选条件。',
+                    action: TextButton(
+                      onPressed: () => _resetFilters(clearType: !desktop),
+                      child: const Text('清除筛选'),
+                    ),
+                  ),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              padding,
+              0,
+              padding,
+              28 + PageBottomInset.of(context),
+            ),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                if (!desktop) {
+                  return SliverList.separated(
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) => usesMobileDesign(context)
+                        ? _mobileAppItem(filtered[index], expanded: useGrid)
+                        : useGrid
+                        ? _appCard(filtered[index], bounded: false)
+                        : _compactAppItem(filtered[index]),
+                  );
+                }
+                return SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: useGrid
+                        ? (constraints.crossAxisExtent / 290).floor().clamp(
+                            2,
+                            5,
+                          )
+                        : 1,
+                    mainAxisExtent: useGrid ? 266 : 150,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 14,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => useGrid
+                        ? _appCard(filtered[index])
+                        : _appListItem(filtered[index]),
+                    childCount: filtered.length,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+    if (shared) return list;
     return RefreshIndicator(
       edgeOffset: PageSafeArea.topInsetOf(context),
       onRefresh: _refresh,
-      child: CustomScrollView(
-        key: PageStorageKey(
-          'catalog-$applicationType-${controller.catalogPlatform}',
-        ),
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: header),
-          if (filtered.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child:
-                  (controller.loading && all.isEmpty) ||
-                      ((corePending || devicePending) && scopeLoading)
-                  ? const Center(child: CircularProgressIndicator())
-                  : controller.error != null && all.isEmpty
-                  ? EmptyState(
-                      icon: Icons.cloud_off_rounded,
-                      title: '暂时无法连接',
-                      message: controller.error!,
-                      action: FilledButton(
-                        onPressed: () => controller.load(refresh: true),
-                        child: const Text('重新加载'),
-                      ),
-                    )
-                  : sort == CatalogSort.stars &&
-                        _matchingApps(unsorted: true).isNotEmpty
-                  ? EmptyState(
-                      icon: Icons.bar_chart_rounded,
-                      title: '暂无所选周期的开源统计',
-                      message:
-                          '当前筛选范围没有可用的${starPeriod.label}新增 Star${starMetric == CatalogStarMetric.share ? '比例' : '数'}，可选择其他周期或切换排序。',
-                      action: TextButton(
-                        onPressed: () => _changeFilters(
-                          () => sort = CatalogSort.comprehensive,
-                        ),
-                        child: const Text('切回综合'),
-                      ),
-                    )
-                  : EmptyState(
-                      icon: Icons.search_off_rounded,
-                      title: '没有找到匹配的应用',
-                      message: '试试其他关键词，或调整筛选条件。',
-                      action: TextButton(
-                        onPressed: () => _resetFilters(clearType: !desktop),
-                        child: const Text('清除筛选'),
-                      ),
-                    ),
-            )
-          else
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                padding,
-                0,
-                padding,
-                28 + PageBottomInset.of(context),
-              ),
-              sliver: SliverLayoutBuilder(
-                builder: (context, constraints) {
-                  if (!desktop) {
-                    return SliverList.separated(
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) => usesMobileDesign(context)
-                          ? _mobileAppItem(filtered[index], expanded: useGrid)
-                          : useGrid
-                          ? _appCard(filtered[index], bounded: false)
-                          : _compactAppItem(filtered[index]),
-                    );
-                  }
-                  return SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: useGrid
-                          ? (constraints.crossAxisExtent / 290).floor().clamp(
-                              2,
-                              5,
-                            )
-                          : 1,
-                      mainAxisExtent: useGrid ? 266 : 150,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => useGrid
-                          ? _appCard(filtered[index])
-                          : _appListItem(filtered[index]),
-                      childCount: filtered.length,
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
+      child: list,
     );
   }
 
@@ -990,6 +1352,7 @@ class _HomePageState extends State<HomePage> {
         }
       }
     });
+    _rememberTab();
   }
 
   _Section _siteSection(String path) => switch (path) {
@@ -1000,16 +1363,19 @@ class _HomePageState extends State<HomePage> {
 
   void _selectSitePath(String path) {
     FocusScope.of(context).unfocus();
-    _changeFilters(() {
-      sitePath = path;
-      section = _siteSection(path);
-      final index = _mobilePaths.indexOf(path);
-      if (index > 0 || _historySections.containsKey(path)) {
-        _mobileTab = index > 0 ? index : 4;
-        _visitedMobileTabs.add(_mobileTab);
-        if (_mobileTab == 4) _historyPath = path;
-      }
-    });
+    _changeFilters(() => _setSitePath(path));
+    _rememberTab();
+  }
+
+  void _setSitePath(String path) {
+    sitePath = path;
+    section = _siteSection(path);
+    final index = _mobilePaths.indexOf(path);
+    if (index > 0 || _historySections.containsKey(path)) {
+      _mobileTab = index > 0 ? index : 4;
+      _visitedMobileTabs.add(_mobileTab);
+      if (_mobileTab == 4) _historyPath = path;
+    }
   }
 
   Future<void> _loadMetadata({

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
-import 'package:fl_clash/embedded.dart' show EmbeddedRoot;
+import 'package:fl_clash/embedded.dart'
+    show EmbeddedNavigation, EmbeddedRoot, PageLabel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
@@ -18,6 +19,7 @@ import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/settings.dart';
 import 'package:huarunwin/ui/site_page.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class NavigationPages extends CatalogRepository {
@@ -433,6 +435,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Android restores the chosen home tab across layouts and skips the library',
+    (tester) async {
+      const proxy = (page: EmbeddedRoot(child: Text('仪表盘')), open: null);
+      await show(tester, proxyDashboard: proxy);
+      expect(index(tester), 0);
+      await select(tester, '机场');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester, size: const Size(900, 844), proxyDashboard: proxy);
+      expect(path(tester), '/jichang');
+      await tester.tap(find.byKey(const ValueKey('nav-site-/vps')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-library')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester, proxyDashboard: proxy);
+      expect(index(tester), 1);
+      expect(path(tester), '/vps');
+      await select(tester, '翻墙');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester, proxyDashboard: proxy);
+      expect(index(tester), 3);
+      expect(find.text('仪表盘'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester);
+      expect(index(tester), 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('iOS keeps its library tab even when a dashboard is supplied', (
     tester,
   ) async {
@@ -441,7 +473,6 @@ void main() {
       size: const Size(800, 844),
       proxyDashboard: (
         page: const EmbeddedRoot(child: Text('仪表盘')),
-        connected: null,
         open: null,
       ),
     );
@@ -458,26 +489,213 @@ void main() {
     expect(find.byKey(const ValueKey('nav-library')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  Widget proxyPages(ValueNotifier<List<PageLabel>> pages) => EmbeddedRoot(
+    child: ValueListenableBuilder(
+      valueListenable: pages,
+      builder: (context, items, _) {
+        final tabs = EmbeddedNavigation.maybeOf(context)?.tabs;
+        if (tabs == null) return const Text('常规仪表盘');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) tabs.onItems(items);
+        });
+        if (tabs.selected == PageLabel.tools) {
+          return tabs.settingsBuilder(context, const Text('原生工具'));
+        }
+        return Text('页面 ${tabs.selected.name}');
+      },
+    ),
+  );
+
+  List<String> labels(WidgetTester tester) => tester
+      .widget<CompactNavigation>(find.byType(CompactNavigation))
+      .destinations
+      .map((item) => item.label)
+      .toList();
+
+  const normalPages = [
+    PageLabel.dashboard,
+    PageLabel.proxies,
+    PageLabel.profiles,
+    PageLabel.tools,
+  ];
+
+  testWidgets(
+    'mode preview switches in place and keeps separate tab memories',
+    (tester) async {
+      final pages = ValueNotifier(normalPages);
+      addTearDown(pages.dispose);
+      final dashboard = proxyPages(pages);
+      await show(tester, proxyDashboard: (page: dashboard, open: null));
+      await select(tester, '翻墙');
+      final session = tester.element(find.byWidget(dashboard));
+      await select(tester, '设置');
+      expect(find.text('导航模式'), findsOneWidget);
+      final regular = tester.getCenter(find.text('常规模式'));
+      final priority = tester.getCenter(find.text('翻墙优先'));
+      expect(regular.dx, lessThan(priority.dx));
+      expect(regular.dy, closeTo(priority.dy, 1));
+      await tester.tap(find.text('翻墙优先'));
+      await tester.pumpAndSettle();
+      expect(labels(tester), ['仪表盘', '代理', '配置', '发现', '设置']);
+      expect(index(tester), 4);
+      expect(find.text('原生工具'), findsOneWidget);
+      expect(controller.preferences.get('lastProxyHomeTab'), isNull);
+      expect(tester.element(find.byWidget(dashboard)), same(session));
+      expect(controller.preferences.get('navigationMode'), 'proxyFirst');
+      await select(tester, '配置');
+      expect(find.text('页面 profiles'), findsOneWidget);
+      expect(controller.preferences.get('lastHomeTab'), 'settings');
+      expect(controller.preferences.get('lastProxyHomeTab'), 'profiles');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester, proxyDashboard: (page: dashboard, open: null));
+      expect(find.text('页面 profiles'), findsOneWidget);
+      await select(tester, '设置');
+      expect(find.text('原生工具'), findsOneWidget);
+      await controller.preferences.setString('lastHomeTab', 'vps');
+      await tester.tap(find.text('常规模式'));
+      await tester.pumpAndSettle();
+      expect(labels(tester), ['发现', 'VPS', '机场', '翻墙', '设置']);
+      expect(index(tester), 4);
+      expect(find.text('原生工具'), findsNothing);
+      expect(controller.preferences.get('lastHomeTab'), 'vps');
+      expect(controller.preferences.get('navigationMode'), 'regular');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'proxy first keeps discovery directories and library on one tab',
+    (tester) async {
+      await controller.preferences.setString('navigationMode', 'proxyFirst');
+      final pages = ValueNotifier(normalPages);
+      addTearDown(pages.dispose);
+      await show(tester, proxyDashboard: (page: proxyPages(pages), open: null));
+      await select(tester, '发现');
+      final switcher = find.byWidgetPredicate(
+        (widget) => widget is prism.SegmentedControl,
+        skipOffstage: false,
+      );
+      final switcherState = tester.state(switcher);
+      final header = find.byType(PageHeader);
+      final headerElement = tester.element(header);
+      final nested = tester.state<NestedScrollViewState>(
+        find.byType(NestedScrollView),
+      );
+      expect(tester.getSize(switcher).height, prism.viewSwitcherHeight);
+      await tester.enterText(find.byType(TextField), '示例应用 1');
+      await tester.pumpAndSettle();
+      nested.outerController.jumpTo(18);
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(header);
+      void expectSharedHeader() {
+        expect(tester.element(header), same(headerElement));
+        expect(tester.getTopLeft(header), top);
+        expect(tester.state(switcher), same(switcherState));
+        expect(nested.innerController.positions, hasLength(1));
+      }
+
+      await tester.tap(find.text('VPS'));
+      await tester.pumpAndSettle();
+      expect(path(tester), '/vps');
+      expect(index(tester), 3);
+      expectSharedHeader();
+      await tester.tap(find.text('机场'));
+      await tester.pumpAndSettle();
+      expect(path(tester), '/jichang');
+      expectSharedHeader();
+      await tester.tap(find.byTooltip('应用库'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppLibraryPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(path(tester), '/jichang');
+      await select(tester, '仪表盘');
+      await select(tester, '发现');
+      expect(path(tester), '/jichang');
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expectSharedHeader();
+      expect(find.text('示例应用 1'), findsWidgets);
+      expect(repository.requests, ['/vps', '/jichang']);
+      expect(controller.preferences.get('lastProxyHomeTab'), 'discover');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'proxy first tracks live destinations, width and notifications by identity',
+    (tester) async {
+      await controller.preferences.setString('navigationMode', 'proxyFirst');
+      final pages = ValueNotifier(normalPages);
+      final open = ValueNotifier(false);
+      addTearDown(pages.dispose);
+      addTearDown(open.dispose);
+      await show(
+        tester,
+        size: const Size(320, 700),
+        textScale: 2,
+        proxyDashboard: (page: proxyPages(pages), open: open),
+      );
+      await select(tester, '代理');
+      pages.value = [...normalPages]..insert(1, PageLabel.requests);
+      await tester.pumpAndSettle();
+      expect(labels(tester), ['仪表盘', '请求', '代理', '配置', '发现', '设置']);
+      expect(index(tester), 2);
+      await select(tester, '请求');
+      expect(find.text('页面 requests'), findsOneWidget);
+      pages.value = normalPages;
+      await tester.pumpAndSettle();
+      expect(index(tester), 0);
+      pages.value = [...normalPages]..remove(PageLabel.proxies);
+      await tester.pumpAndSettle();
+      expect(labels(tester), ['仪表盘', '配置', '发现', '设置']);
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      tester.view.physicalSize = const Size(1080, 900);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-profiles')));
+      await tester.pumpAndSettle();
+      expect(find.text('页面 profiles'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nav-site-/vps')), findsOneWidget);
+      open.value = true;
+      await tester.pumpAndSettle();
+      expect(find.text('页面 dashboard'), findsOneWidget);
+      expect(controller.preferences.get('lastProxyHomeTab'), 'profiles');
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets(
     'proxy notification selects the same dashboard on cold and warm opens',
     (tester) async {
+      await controller.preferences.setString('lastHomeTab', 'airport');
       final open = ValueNotifier(true);
       addTearDown(open.dispose);
       await show(
         tester,
         proxyDashboard: (
           page: const EmbeddedRoot(child: Text('代理仪表盘')),
-          connected: null,
           open: open,
         ),
       );
       expect(find.text('代理仪表盘'), findsOneWidget);
       expect(open.value, isFalse);
+      expect(controller.preferences.get('lastHomeTab'), 'airport');
+      expect(repository.requests, isEmpty);
       await select(tester, '设置');
       open.value = true;
       await tester.pumpAndSettle();
       expect(index(tester), 3);
       expect(open.value, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(
+        tester,
+        proxyDashboard: (
+          page: const EmbeddedRoot(child: Text('仪表盘')),
+          open: open,
+        ),
+      );
+      expect(index(tester), 4);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
@@ -500,7 +718,6 @@ void main() {
             ),
           ),
         ),
-        connected: null,
         open: null,
       ),
     );
@@ -551,25 +768,21 @@ void main() {
     (tester) async {
       const dashboard = TextField(key: ValueKey('dashboard'));
       final field = find.byKey(dashboard.key!);
-      final connected = ValueNotifier(false);
-      addTearDown(connected.dispose);
       await show(
         tester,
         proxyDashboard: (
           page: const EmbeddedRoot(child: Material(child: dashboard)),
-          connected: connected,
           open: null,
         ),
       );
       expect(find.byKey(dashboard.key!, skipOffstage: false), findsNothing);
-      expect(
-        tester
-            .widget<CompactNavigation>(find.byType(CompactNavigation))
-            .destinations
-            .map((tab) => tab.label),
-        ['发现', 'VPS', '机场', '翻墙', '设置'],
-      );
-      final cat = find.byKey(const ValueKey('nav-proxy-cat'));
+      final tabs = tester
+          .widget<CompactNavigation>(find.byType(CompactNavigation))
+          .destinations;
+      expect(tabs.map((tab) => tab.label), ['发现', 'VPS', '机场', '翻墙', '设置']);
+      const catKey = ValueKey('nav-proxy-cat');
+      expect(tabs[3].icon.key, catKey);
+      final cat = find.byKey(catKey);
       expect(tester.getSize(cat.first), const Size.square(28));
       expect(find.byTooltip('应用库'), findsOneWidget);
       await select(tester, '机场');
@@ -579,27 +792,22 @@ void main() {
       expect(index(tester), 3);
       final dashboardState = tester.state(field);
       await select(tester, '设置');
-      connected.value = true;
-      await tester.pumpAndSettle();
-      expect(tester.getSemantics(find.bySemanticsLabel('翻墙')).value, '已连接');
+      expect(tester.getSemantics(find.bySemanticsLabel('翻墙')).value, isEmpty);
       await select(tester, '翻墙');
       expect(tester.state(field), same(dashboardState));
       tester.view.physicalSize = const Size(900, 844);
       await tester.pumpAndSettle();
       final proxy = find.byKey(const ValueKey('nav-proxy'));
       expect(tester.getSemantics(proxy).label, '翻墙');
-      expect(tester.getSemantics(proxy).value, '已连接');
+      expect(tester.getSemantics(proxy).value, isEmpty);
       expect(
         tester.getSize(find.descendant(of: proxy, matching: cat)),
         const Size.square(22),
       );
-      final dot = find.descendant(of: proxy, matching: find.byType(Badge));
-      expect(tester.getSize(dot), const Size.square(8));
-      expect(tester.getCenter(dot).dx, tester.getTopRight(cat).dx);
-      connected.value = false;
-      await tester.pumpAndSettle();
-      expect(tester.getSemantics(proxy).value, isEmpty);
-      expect(dot, findsNothing);
+      expect(
+        find.descendant(of: proxy, matching: find.byType(Badge)),
+        findsNothing,
+      );
       final airport = find.byKey(const ValueKey('nav-site-/jichang'));
       expect(
         tester.getTopLeft(proxy).dy,
@@ -647,13 +855,10 @@ void main() {
   testWidgets('standalone library keeps search and resets on new downloads', (
     tester,
   ) async {
-    final connected = ValueNotifier(false);
-    addTearDown(connected.dispose);
     await show(
       tester,
       proxyDashboard: (
         page: const EmbeddedRoot(child: Text('仪表盘')),
-        connected: connected,
         open: null,
       ),
     );

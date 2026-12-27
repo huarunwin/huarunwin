@@ -96,6 +96,7 @@ class SiteBlockView extends StatelessWidget {
     this.flat = false,
     this.appDetailStyle = false,
     this.serviceKind,
+    this.airportPeriods = const [],
     this.airportBillingPeriod = '全部',
     this.onAirportBillingPeriod,
     this.sectionDivider = true,
@@ -111,6 +112,7 @@ class SiteBlockView extends StatelessWidget {
   final bool flat;
   final bool appDetailStyle;
   final SiteServiceKind? serviceKind;
+  final List<String> airportPeriods;
   final String airportBillingPeriod;
   final ValueChanged<String>? onAirportBillingPeriod;
   final bool sectionDivider;
@@ -301,69 +303,34 @@ class SiteBlockView extends StatelessWidget {
 
   Widget _notice(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final open = expanded.contains(block);
-    final heading = block.children
-        .where((child) => child.kind == BlockKind.heading)
-        .firstOrNull;
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        key: ValueKey((block, open)),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        initiallyExpanded: open,
-        onExpansionChanged: (value) => onExpansion(block, value),
-        tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: ListTile(
+        onTap: () => onExpansion(block, true),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         leading: Icon(
           Icons.campaign_outlined,
           size: 20,
           color: colors.onSurfaceVariant,
         ),
-        title: SizedBox(
-          key: heading == null
-              ? null
-              : anchors.putIfAbsent(heading, GlobalKey.new),
-          child: SiteRichText(
-            block.runs,
-            onLink: onLink,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ),
-        subtitle: open
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  block.preview!.replaceAll(RegExp(r'\s+'), ' ').trim(),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.45,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              open ? '收起' : '展开',
-              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-              size: 20,
+        title: Text(block.text, style: Theme.of(context).textTheme.titleSmall),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            block.preview!.replaceAll(RegExp(r'\s+'), ' ').trim(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.45,
               color: colors.onSurfaceVariant,
             ),
-          ],
+          ),
         ),
-        childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-        children: [
-          for (final child in block.children)
-            if (child != heading) _child(child),
-        ],
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: colors.onSurfaceVariant,
+        ),
       ),
     );
   }
@@ -378,6 +345,7 @@ class SiteBlockView extends StatelessWidget {
     flat: flat,
     appDetailStyle: appDetailStyle,
     serviceKind: serviceKind,
+    airportPeriods: airportPeriods,
     airportBillingPeriod: airportBillingPeriod,
     onAirportBillingPeriod: onAirportBillingPeriod,
     timelineDescending: timelineDescending,
@@ -524,11 +492,10 @@ class SiteBlockView extends StatelessWidget {
         if (value.isNotEmpty && !found.contains(value)) found.add(value);
       }
     }
-    const preferred = ['月付', '年付', '半年付'];
     return [
       '全部',
-      ...preferred.where(found.contains),
-      ...found.where((value) => !preferred.contains(value)),
+      ...airportPeriods.where(found.contains),
+      ...found.where((value) => !airportPeriods.contains(value)),
     ];
   }
 
@@ -1061,6 +1028,11 @@ class SiteBlockView extends StatelessWidget {
     List<MapEntry<String, String>> facts,
   ) {
     final colors = Theme.of(context).colorScheme;
+    final matches = item.airportQuotes.where(
+      (q) => q.period == airportBillingPeriod,
+    );
+    final quotes = matches.isEmpty ? item.airportQuotes : matches;
+    final priceSize = MediaQuery.sizeOf(context).width < 600 ? 24.0 : 26.0;
     final content = LayoutBuilder(
       builder: (context, size) {
         final scaler = MediaQuery.textScalerOf(context);
@@ -1088,12 +1060,20 @@ class SiteBlockView extends StatelessWidget {
               const SizedBox(height: 16),
               _children(),
             ],
-            if (price != null) ...[
+            if (quotes.isEmpty && price != null) ...[
               const SizedBox(height: 16),
-              AirportPrice(
-                value: price,
-                fontSize: MediaQuery.sizeOf(context).width < 600 ? 24 : 26,
-              ),
+              AirportPrice(value: price, fontSize: priceSize),
+            ],
+            for (final quote in quotes) ...[
+              const SizedBox(height: 16),
+              if (quote.price.isNotEmpty)
+                AirportPrice(value: quote.price, fontSize: priceSize),
+              if (quote.reference.isNotEmpty)
+                Text(
+                  quote.reference,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
+                ),
             ],
             if (item.url.isNotEmpty &&
                 (item.actions.isNotEmpty || item.subtitle.isNotEmpty)) ...[

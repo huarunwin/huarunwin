@@ -107,6 +107,8 @@ class _LicensesPageState extends State<LicensesPage> {
                                         title: package,
                                         showBackButton: true,
                                         children: [
+                                          if (package == 'FlClash')
+                                            const _FlClashSources(),
                                           for (final entry
                                               in snapshot.data![package]!)
                                             Padding(
@@ -165,5 +167,26 @@ class _LicensesPageState extends State<LicensesPage> {
         ),
       ),
     ),
+  );
+}
+
+class _FlClashSources extends StatelessWidget {
+  const _FlClashSources();
+
+  @override
+  Widget build(BuildContext context) => PageSection(
+    title: '项目源码',
+    children: [
+      for (final (title, url) in const [
+        ('FlClash 原项目', 'https://github.com/concord-net/FlClash'),
+        ('华润赢适配分支', 'https://github.com/huarunwin/FlClash/tree/huarunwin'),
+      ])
+        PageRow(
+          title: title,
+          icon: Icons.code_rounded,
+          trailing: const Icon(Icons.open_in_new_rounded, size: 16),
+          onTap: () => openLink(context, url),
+        ),
+    ],
   );
 }
