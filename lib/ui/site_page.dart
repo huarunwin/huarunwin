@@ -53,6 +53,7 @@ class SitePage extends StatefulWidget {
     this.embedded = false,
     this.active = true,
     this.sectionNavigation,
+    this.showCatalogHeader = true,
   });
   final String url;
   final AppController controller;
@@ -60,11 +61,12 @@ class SitePage extends StatefulWidget {
   final bool embedded;
   final bool active;
   final Widget? sectionNavigation;
+  final bool showCatalogHeader;
   @override
-  State<SitePage> createState() => _SitePageState();
+  State<SitePage> createState() => SitePageState();
 }
 
-class _SitePageState extends State<SitePage> {
+class SitePageState extends State<SitePage> {
   SiteSnapshot? snapshot;
   bool loading = true, collecting = false, allLoaded = false, listMode = false;
   String? error, loadMessage;
@@ -159,6 +161,8 @@ class _SitePageState extends State<SitePage> {
     scroll.dispose();
     super.dispose();
   }
+
+  Future<void> refresh() => _load(refresh: true);
 
   Future<void> _load({
     bool refresh = false,
@@ -728,7 +732,7 @@ class _SitePageState extends State<SitePage> {
         allLoaded: doc == null || allLoaded,
         actions: _pageActions(doc),
         sectionNavigation: widget.sectionNavigation,
-        onRefresh: () => _load(refresh: true),
+        onRefresh: refresh,
         onOpen: _open,
         onCollect: _collectPages,
         onStop: () => setState(() {
@@ -781,7 +785,7 @@ class _SitePageState extends State<SitePage> {
         collecting: collecting,
         allLoaded: doc == null || allLoaded,
         initialError: doc == null ? error : null,
-        onRefresh: () => _load(refresh: true),
+        onRefresh: refresh,
         onCollect: _collectPages,
         onStop: () => setState(() {
           generation++;
@@ -789,6 +793,7 @@ class _SitePageState extends State<SitePage> {
           loadMessage = '已停止加载，保留已载入的条目。';
         }),
         onOpen: _open,
+        showHeader: widget.showCatalogHeader,
         actions: _pageActions(doc, showMenu: !widget.embedded),
         footer: doc == null ? const SizedBox.shrink() : _footer(),
         hasSnapshot: doc != null,
@@ -823,7 +828,7 @@ class _SitePageState extends State<SitePage> {
           builder: (context, size) {
             final inset = size.maxWidth >= 900 ? 32.0 : 20.0;
             return PageRefreshIndicator(
-              onRefresh: () => _load(refresh: true),
+              onRefresh: refresh,
               child: CustomScrollView(
                 key: const ValueKey('site-content-scroll'),
                 controller: scroll,
@@ -923,7 +928,7 @@ class _SitePageState extends State<SitePage> {
                       final compact = size.maxWidth < 600;
                       final inset = compact ? (reading ? 20.0 : 16.0) : 40.0;
                       return PageRefreshIndicator(
-                        onRefresh: () => _load(refresh: true),
+                        onRefresh: refresh,
                         child: CustomScrollView(
                           key: const ValueKey('site-content-scroll'),
                           controller: scroll,

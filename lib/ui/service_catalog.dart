@@ -30,6 +30,7 @@ class ServiceCatalog extends StatefulWidget {
     required this.onOpen,
     required this.actions,
     required this.footer,
+    this.showHeader = true,
     this.hasSnapshot = true,
     this.switchingDirectory = false,
     this.message,
@@ -46,6 +47,7 @@ class ServiceCatalog extends StatefulWidget {
   final VoidCallback onCollect, onStop;
   final ValueChanged<String> onOpen;
   final List<Widget> actions;
+  final bool showHeader;
   final Widget footer;
   final Widget? reference;
   final String? message;
@@ -185,188 +187,188 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
     final grid = !compact && (_grid ?? desktop);
     final padding = compact ? 16.0 : 32.0;
     final results = _results;
+    final list = CustomScrollView(
+      key: ValueKey('$_prefix-catalog-scroll'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            padding,
+            widget.showHeader
+                ? (compact ? 16 : 24) + PageSafeArea.topInsetOf(context)
+                : 0,
+            padding,
+            16,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: _header(desktop, grid, results.length),
+          ),
+        ),
+        if (widget.collecting || widget.switchingDirectory)
+          SliverToBoxAdapter(
+            child: LinearProgressIndicator(
+              minHeight: 2,
+              semanticsLabel: widget.switchingDirectory ? '正在切换目录' : null,
+            ),
+          ),
+        if (widget.initialError != null)
+          SliverToBoxAdapter(
+            child: EmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: '暂时无法加载$_subject',
+              message: widget.initialError!,
+              action: Wrap(
+                spacing: 12,
+                children: [
+                  FilledButton(
+                    onPressed: widget.onRefresh,
+                    child: const Text('重试'),
+                  ),
+                  TextButton(
+                    onPressed: () => openLink(
+                      context,
+                      widget.document.url,
+                      inApp: Platform.isAndroid,
+                    ),
+                    child: const Text('查看网页'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (results.isEmpty && widget.hasSnapshot)
+          SliverToBoxAdapter(
+            child: EmptyState(
+              icon: Icons.search_off_rounded,
+              title: '没有找到匹配的$_subject',
+              message: '试试其他关键词或筛选条件，也可以载入其他分页。',
+              action: TextButton(onPressed: _reset, child: const Text('清除筛选')),
+            ),
+          ),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: padding),
+          sliver: SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final columns = grid && desktop
+                  ? (constraints.crossAxisExtent / 290).floor().clamp(2, 5)
+                  : 1;
+              final cardWidth =
+                  (constraints.crossAxisExtent - 14 * (columns - 1)) / columns -
+                  (grid || usesMobileDesign(context) ? 40 : 32);
+              final metricWidth = grid && !usesMobileDesign(context)
+                  ? 90.0
+                  : 130.0;
+              final metricsColumns =
+                  (cardWidth /
+                          MediaQuery.textScalerOf(context).scale(metricWidth))
+                      .floor()
+                      .clamp(1, 3);
+              return SliverList.builder(
+                itemCount: (results.length / columns).ceil(),
+                itemBuilder: (context, row) => Padding(
+                  padding: EdgeInsets.only(bottom: compact ? 8 : 14),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var col = 0; col < columns; col++) ...[
+                          if (col > 0) const SizedBox(width: 14),
+                          Expanded(
+                            child: row * columns + col < results.length
+                                ? _ServiceCard(
+                                    kind: widget.kind,
+                                    item: results[row * columns + col],
+                                    list: !grid,
+                                    wide: constraints.crossAxisExtent >= 760,
+                                    metricsColumns: metricsColumns,
+                                    onOpen: widget.onOpen,
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (!widget.allLoaded)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(padding),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: widget.loading
+                        ? null
+                        : widget.collecting
+                        ? widget.onStop
+                        : widget.onCollect,
+                    icon: Icon(
+                      widget.collecting
+                          ? Icons.stop_circle_outlined
+                          : Icons.download_rounded,
+                      size: 17,
+                    ),
+                    label: Text(widget.collecting ? '停止加载' : '载入全部页'),
+                  ),
+                  for (final link in widget.document.pagination)
+                    TextButton(
+                      onPressed: () => widget.onOpen(link.url),
+                      child: Text(link.label),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (widget.reference != null)
+          SliverPadding(
+            padding: EdgeInsets.all(padding),
+            sliver: SliverToBoxAdapter(child: widget.reference),
+          ),
+        SliverToBoxAdapter(child: widget.footer),
+        SliverToBoxAdapter(
+          child: SizedBox(height: PageBottomInset.of(context)),
+        ),
+      ],
+    );
+    if (!widget.showHeader) return list;
     return Scaffold(
       resizeToAvoidBottomInset: !widget.embedded,
       body: PageSafeArea(
         child: RefreshIndicator(
           edgeOffset: PageSafeArea.topInsetOf(context),
           onRefresh: widget.onRefresh,
-          child: CustomScrollView(
-            key: ValueKey('$_prefix-catalog-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  padding,
-                  (compact ? 16 : 24) + PageSafeArea.topInsetOf(context),
-                  padding,
-                  16,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: _header(desktop, grid, results.length),
-                ),
-              ),
-              if (widget.collecting || widget.switchingDirectory)
-                SliverToBoxAdapter(
-                  child: LinearProgressIndicator(
-                    minHeight: 2,
-                    semanticsLabel: widget.switchingDirectory ? '正在切换目录' : null,
-                  ),
-                ),
-              if (widget.initialError != null)
-                SliverToBoxAdapter(
-                  child: EmptyState(
-                    icon: Icons.cloud_off_rounded,
-                    title: '暂时无法加载$_subject',
-                    message: widget.initialError!,
-                    action: Wrap(
-                      spacing: 12,
-                      children: [
-                        FilledButton(
-                          onPressed: widget.onRefresh,
-                          child: const Text('重试'),
-                        ),
-                        TextButton(
-                          onPressed: () => openLink(
-                            context,
-                            widget.document.url,
-                            inApp: Platform.isAndroid,
-                          ),
-                          child: const Text('查看网页'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else if (results.isEmpty && widget.hasSnapshot)
-                SliverToBoxAdapter(
-                  child: EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: '没有找到匹配的$_subject',
-                    message: '试试其他关键词或筛选条件，也可以载入其他分页。',
-                    action: TextButton(
-                      onPressed: _reset,
-                      child: const Text('清除筛选'),
-                    ),
-                  ),
-                ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: padding),
-                sliver: SliverLayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = grid && desktop
-                        ? (constraints.crossAxisExtent / 290).floor().clamp(
-                            2,
-                            5,
-                          )
-                        : 1;
-                    final cardWidth =
-                        (constraints.crossAxisExtent - 14 * (columns - 1)) /
-                            columns -
-                        (grid || usesMobileDesign(context) ? 40 : 32);
-                    final metricWidth = grid && !usesMobileDesign(context)
-                        ? 90.0
-                        : 130.0;
-                    final metricsColumns =
-                        (cardWidth /
-                                MediaQuery.textScalerOf(context)
-                                    .scale(metricWidth))
-                            .floor()
-                            .clamp(1, 3);
-                    return SliverList.builder(
-                      itemCount: (results.length / columns).ceil(),
-                      itemBuilder: (context, row) => Padding(
-                        padding: EdgeInsets.only(bottom: compact ? 8 : 14),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var col = 0; col < columns; col++) ...[
-                                if (col > 0) const SizedBox(width: 14),
-                                Expanded(
-                                  child: row * columns + col < results.length
-                                      ? _ServiceCard(
-                                          kind: widget.kind,
-                                          item: results[row * columns + col],
-                                          list: !grid,
-                                          wide:
-                                              constraints.crossAxisExtent >=
-                                              760,
-                                          metricsColumns: metricsColumns,
-                                          onOpen: widget.onOpen,
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              if (!widget.allLoaded)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.all(padding),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        TextButton.icon(
-                          onPressed: widget.loading
-                              ? null
-                              : widget.collecting
-                              ? widget.onStop
-                              : widget.onCollect,
-                          icon: Icon(
-                            widget.collecting
-                                ? Icons.stop_circle_outlined
-                                : Icons.download_rounded,
-                            size: 17,
-                          ),
-                          label: Text(widget.collecting ? '停止加载' : '载入全部页'),
-                        ),
-                        for (final link in widget.document.pagination)
-                          TextButton(
-                            onPressed: () => widget.onOpen(link.url),
-                            child: Text(link.label),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (widget.reference != null)
-                SliverPadding(
-                  padding: EdgeInsets.all(padding),
-                  sliver: SliverToBoxAdapter(child: widget.reference),
-                ),
-              SliverToBoxAdapter(child: widget.footer),
-              SliverToBoxAdapter(
-                child: SizedBox(height: PageBottomInset.of(context)),
-              ),
-            ],
-          ),
+          child: list,
         ),
       ),
     );
   }
 
-  Widget _header(bool desktop, bool grid, int count) => LayoutBuilder(
-    builder: (context, constraints) =>
-        _headerContent(desktop, grid, count, constraints.maxWidth),
+  Widget _header(bool desktop, bool grid, int count) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (widget.showHeader)
+        PageHeader(
+          title: _subject,
+          titleStyle: Theme.of(context).textTheme.headlineMedium,
+          showBackButton: !widget.embedded,
+          actions: widget.actions,
+        ),
+      if (widget.hasSnapshot)
+        LayoutBuilder(
+          builder: (context, constraints) =>
+              _headerContent(desktop, grid, count, constraints.maxWidth),
+        ),
+    ],
   );
 
   Widget _headerContent(bool desktop, bool grid, int count, double width) {
     final theme = Theme.of(context);
-    final header = PageHeader(
-      title: _isVps ? 'VPS' : '机场',
-      titleStyle: theme.textTheme.headlineMedium,
-      showBackButton: !widget.embedded,
-      actions: widget.actions,
-    );
-    if (!widget.hasSnapshot) return header;
     final compact = MediaQuery.sizeOf(context).width < 600;
     final colors = theme.colorScheme;
     final inlineFilters = useInlineCatalogFilters(context, wide: desktop);
@@ -405,7 +407,6 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        header,
         CatalogSearchPanel(
           grouped: !compact,
           builder: (context) => Column(

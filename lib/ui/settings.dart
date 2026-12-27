@@ -13,6 +13,7 @@ import 'about_page.dart';
 import 'adaptive_dialog.dart';
 import 'app_updates.dart';
 import 'components.dart';
+import 'navigation_mode.dart';
 import 'page_components.dart';
 import 'theme.dart';
 
@@ -27,10 +28,18 @@ class SettingsPage extends StatelessWidget {
     required this.controller,
     required this.downloads,
     this.showBackButton = false,
+    this.mode = HomeNavigationMode.regular,
+    this.onModeChanged,
+    this.proxyTools,
+    this.hostContext,
   });
   final AppController controller;
   final DownloadManager downloads;
   final bool showBackButton;
+  final HomeNavigationMode mode;
+  final ValueChanged<HomeNavigationMode>? onModeChanged;
+  final Widget? proxyTools;
+  final BuildContext? hostContext;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -60,6 +69,7 @@ class SettingsPage extends StatelessWidget {
       children: [
         PageSection(
           title: '外观',
+          dividerIndent: 16,
           bottomSpacing: 16,
           children: [
             Padding(
@@ -71,7 +81,12 @@ class SettingsPage extends StatelessWidget {
                     if (index > 0) const SizedBox(width: 10),
                     Expanded(
                       child: _AppearanceChoice(
-                        mode: mode,
+                        label: switch (mode) {
+                          ThemeMode.system => '跟随系统',
+                          ThemeMode.light => '浅色',
+                          ThemeMode.dark => '深色',
+                        },
+                        preview: _ThemePreview(mode: mode),
                         selected: controller.themeMode == mode,
                         onTap: () => controller.setTheme(mode),
                       ),
@@ -80,8 +95,45 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (onModeChanged case final change?)
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
+                  children: [
+                    Text('导航模式', style: Theme.of(context).textTheme.titleSmall),
+                    Row(
+                      spacing: 10,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final option in HomeNavigationMode.values)
+                          Expanded(
+                            child: _AppearanceChoice(
+                              label: option.label,
+                              hint: option.destinations
+                                  .map((item) => item.$1)
+                                  .join('、'),
+                              selected: mode == option,
+                              onTap: () => change(option),
+                              preview: NavigationPreview(mode: option),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
+        if (proxyTools case final tools?) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text('代理', style: Theme.of(context).textTheme.titleMedium),
+          ),
+          tools,
+          const SizedBox(height: 16),
+        ],
         if (downloads.locations case final locations?)
           PageSection(
             title: '应用目录',
@@ -92,7 +144,7 @@ class SettingsPage extends StatelessWidget {
                 icon: Icons.folder_outlined,
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => Navigator.push(
-                  context,
+                  hostContext ?? context,
                   MaterialPageRoute<void>(
                     builder: (_) => _DownloadDirectoryPage(
                       locations: locations,
@@ -111,8 +163,10 @@ class SettingsPage extends StatelessWidget {
               title: SiteRoutes.onlineLinks['/corrections']!,
               icon: Icons.feedback_outlined,
               trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-              onTap: () =>
-                  openLink(context, '${SiteRoutes.origin}/corrections'),
+              onTap: () => openLink(
+                hostContext ?? context,
+                '${SiteRoutes.origin}/corrections',
+              ),
             ),
             for (final entry in SiteRoutes.onlineLinks.entries.where(
               (entry) => entry.key != '/corrections',
@@ -122,7 +176,7 @@ class SettingsPage extends StatelessWidget {
                 icon: Icons.send_outlined,
                 trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                 onTap: () => openLink(
-                  context,
+                  hostContext ?? context,
                   entry.key.startsWith('/')
                       ? '${SiteRoutes.origin}${entry.key}'
                       : entry.key,
@@ -133,7 +187,9 @@ class SettingsPage extends StatelessWidget {
         PageSection(
           title: '版本信息',
           bottomSpacing: 16,
-          children: [AppVersionRows(manager: downloads)],
+          children: [
+            AppVersionRows(manager: downloads, hostContext: hostContext),
+          ],
         ),
         PageSection(
           bottomSpacing: 16,
@@ -143,7 +199,7 @@ class SettingsPage extends StatelessWidget {
               icon: Icons.info_outline_rounded,
               trailing: const Icon(Icons.chevron_right_rounded, size: 18),
               onTap: () => Navigator.push(
-                context,
+                hostContext ?? context,
                 MaterialPageRoute<void>(
                   builder: (_) =>
                       AboutPage(controller: controller, downloads: downloads),
@@ -155,7 +211,7 @@ class SettingsPage extends StatelessWidget {
               icon: Icons.tune_rounded,
               trailing: const Icon(Icons.chevron_right_rounded, size: 18),
               onTap: () => Navigator.push(
-                context,
+                hostContext ?? context,
                 MaterialPageRoute<void>(
                   builder: (_) => _AdvancedSettingsPage(controller: controller),
                 ),
@@ -556,27 +612,52 @@ class _DownloadDirectoryPageState extends State<_DownloadDirectoryPage> {
   );
 }
 
-class _AppearanceChoice extends StatelessWidget {
-  const _AppearanceChoice({
-    required this.mode,
-    required this.selected,
-    required this.onTap,
-  });
+class _ThemePreview extends StatelessWidget {
+  const _ThemePreview({required this.mode});
 
   final ThemeMode mode;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 88),
+    child: ClipPath.shape(
+      shape: surfaceShape(8),
+      child: AspectRatio(
+        aspectRatio: 1.65,
+        child: mode == ThemeMode.system
+            ? const Row(
+                children: [
+                  Expanded(child: _MiniWindow(dark: false)),
+                  Expanded(child: _MiniWindow(dark: true)),
+                ],
+              )
+            : _MiniWindow(dark: mode == ThemeMode.dark),
+      ),
+    ),
+  );
+}
+
+class _AppearanceChoice extends StatelessWidget {
+  const _AppearanceChoice({
+    required this.label,
+    required this.preview,
+    required this.selected,
+    required this.onTap,
+    this.hint,
+  });
+
+  final String label;
+  final Widget preview;
+  final String? hint;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final label = switch (mode) {
-      ThemeMode.system => '跟随系统',
-      ThemeMode.light => '浅色',
-      ThemeMode.dark => '深色',
-    };
     return Semantics(
       selected: selected,
+      hint: hint,
       button: true,
       child: Material(
         color: SurfacePanel.raisedColor(context),
@@ -588,25 +669,7 @@ class _AppearanceChoice extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: Column(
               children: [
-                ExcludeSemantics(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 88),
-                    child: ClipPath.shape(
-                      shape: surfaceShape(8),
-                      child: AspectRatio(
-                        aspectRatio: 1.65,
-                        child: mode == ThemeMode.system
-                            ? const Row(
-                                children: [
-                                  Expanded(child: _MiniWindow(dark: false)),
-                                  Expanded(child: _MiniWindow(dark: true)),
-                                ],
-                              )
-                            : _MiniWindow(dark: mode == ThemeMode.dark),
-                      ),
-                    ),
-                  ),
-                ),
+                ExcludeSemantics(child: preview),
                 const SizedBox(height: 10),
                 Row(
                   children: [

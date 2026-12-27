@@ -79,7 +79,8 @@ Future<void> checkAppUpdate(
 }
 
 class AppVersionRows extends StatefulWidget {
-  const AppVersionRows({super.key, required this.manager});
+  const AppVersionRows({super.key, required this.manager, this.hostContext});
+  final BuildContext? hostContext;
   final DownloadManager manager;
 
   @override
@@ -94,7 +95,10 @@ class _AppVersionRowsState extends State<AppVersionRows> {
     if (_checking) return;
     setState(() => _checking = true);
     try {
-      await checkAppUpdate(context, manager: widget.manager);
+      await checkAppUpdate(
+        widget.hostContext ?? context,
+        manager: widget.manager,
+      );
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -138,7 +142,7 @@ class _AppVersionRowsState extends State<AppVersionRows> {
         icon: Icons.history_rounded,
         trailing: const Icon(Icons.chevron_right_rounded, size: 18),
         onTap: () => Navigator.push(
-          context,
+          widget.hostContext ?? context,
           MaterialPageRoute<void>(builder: (_) => const _ChangelogPage()),
         ),
       ),

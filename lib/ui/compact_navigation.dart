@@ -55,11 +55,12 @@ class CompactNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     if (destinations.isEmpty) return const SizedBox.shrink();
     final padding = MediaQuery.paddingOf(context);
+    final margin = destinations.length > 5 ? 8.0 : _dockMargin;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        _dockMargin + padding.left,
+        margin + padding.left,
         8,
-        _dockMargin + padding.right,
+        margin + padding.right,
         math.max(_dockMargin, MediaQuery.viewPaddingOf(context).bottom),
       ),
       child: Align(
@@ -90,7 +91,8 @@ class _DockLayout {
   _DockLayout(this.width, this.count) {
     final available = math.max(0.0, width - _dockPadding * 2);
     final itemWidth = math.max(0.0, available - _dockPadding * 2) / count;
-    lensWidth = math.min(available, math.max(84.0, itemWidth + 8));
+    final minimum = count > 5 ? 48.0 : 84.0;
+    lensWidth = math.min(available, math.max(minimum, itemWidth + 8));
     pitch = count == 1 ? available : (available - lensWidth) / (count - 1);
     inset = count == 1 ? 0 : (lensWidth - pitch) / 2;
   }
