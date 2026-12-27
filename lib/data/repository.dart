@@ -100,6 +100,7 @@ class CatalogRepository {
   static const maxPageBytes = 8 * 1024 * 1024;
   static const _contentConnectTimeout = Duration(seconds: 3);
   static const _contentRequestTimeout = Duration(seconds: 5);
+  static const _certificateFailure = 'CERTIFICATE_VERIFY_FAILED';
   final Map<String, Future<SiteSnapshot>> _siteRequests = {};
   final Map<String, SiteSnapshot> _siteSnapshots = {};
   final Set<String> _failedDetailRefreshes = {};
@@ -504,15 +505,21 @@ class CatalogRepository {
           DioExceptionType.receiveTimeout ||
           DioExceptionType.transformTimeout ||
           DioExceptionType.connectionError => true,
-          // Dart reports a peer disconnect during TLS setup as a handshake
-          // error, which Dio wraps as unknown rather than connectionError.
-          // Match that disconnect only; certificate/TLS failures stay fatal.
+          // Reject the failed connection. Pages gets a separate HTTPS request
+          // with normal certificate verification in automatic mode.
+          DioExceptionType.badCertificate => origin == ContentOrigin.website,
           DioExceptionType.unknown => switch (error.error) {
             HandshakeException(
               message: 'Connection terminated during handshake',
               osError: null,
             ) =>
               true,
+            CertificateException() => origin == ContentOrigin.website,
+            // Android reports the verification failure in the nested OSError.
+            HandshakeException(:final message, :final osError) =>
+              origin == ContentOrigin.website &&
+                  (message.contains(_certificateFailure) ||
+                      osError?.message.contains(_certificateFailure) == true),
             _ => false,
           },
           DioExceptionType.badResponse =>

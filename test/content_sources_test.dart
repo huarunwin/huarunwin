@@ -10,9 +10,13 @@ import 'package:huarunwin/services/github_acceleration.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PagesFallbackAdapter implements HttpClientAdapter {
-  PagesFallbackAdapter({this.successHost = 'huarunwin.github.io'});
+  PagesFallbackAdapter({
+    this.successHost = 'huarunwin.github.io',
+    this.failure,
+  });
 
   final String successHost;
+  final TlsException? failure;
   final hosts = <String>[];
 
   @override
@@ -23,6 +27,7 @@ class PagesFallbackAdapter implements HttpClientAdapter {
   ) async {
     hosts.add(options.uri.host);
     final ok = options.uri.host == successHost;
+    if (!ok && failure != null) throw failure!;
     return ResponseBody.fromString(
       ok ? File('test/fixtures/catalog.html').readAsStringSync() : '',
       ok ? 200 : 503,
@@ -269,6 +274,44 @@ void main() {
       }
     },
   );
+
+  const mismatch = HandshakeException(
+    'Handshake error in client',
+    OSError('CERTIFICATE_VERIFY_FAILED: Hostname mismatch'),
+  );
+
+  CatalogRepository withTlsFailure(TlsException failure) {
+    final directory = Directory.systemTemp.createTempSync('huarun-tls');
+    addTearDown(() => directory.delete(recursive: true));
+    final repository = CatalogRepository(
+      directory,
+      sources: sources,
+      client: Dio()..httpClientAdapter = PagesFallbackAdapter(failure: failure),
+    );
+    addTearDown(repository.dispose);
+    return repository;
+  }
+
+  test('website hostname mismatch falls back to verified Pages', () async {
+    final repository = withTlsFailure(mismatch);
+    final catalog = await repository.catalog();
+    expect(catalog.apps, isNotEmpty);
+    expect(sources.active, ContentOrigin.pages);
+    expect(savedState()['fallbackStartedAt'], isNotNull);
+  });
+
+  test('fixed website keeps certificate errors', () async {
+    await sources.select(ContentSourceMode.website);
+    final repository = withTlsFailure(mismatch);
+    await expectLater(repository.catalog(), throwsA(isA<DioException>()));
+    expect(sources.active, ContentOrigin.website);
+  });
+
+  test('unrelated TLS errors do not switch sources', () async {
+    final repository = withTlsFailure(const HandshakeException('bad protocol'));
+    await expectLater(repository.catalog(), throwsA(isA<DioException>()));
+    expect(sources.active, ContentOrigin.website);
+  });
 
   test(
     'repository falls back to GitHub Pages and keeps original content URLs',
