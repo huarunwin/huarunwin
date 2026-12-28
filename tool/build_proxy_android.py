@@ -17,6 +17,7 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 
 from ci.check_flclash import CONCORD, JNI, ROOT, verify_build_inputs
 
@@ -86,7 +87,80 @@ def sources(cache: Path) -> Path:
     return directory
 
 
-def build(cache: Path, core: Path, ndk: Path, abi: str) -> None:
+def fingerprint(ndk: Path, host: Path) -> str:
+    env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST, GOTOOLCHAIN="local", GOTELEMETRY="off")
+    inputs = {
+        "builder": digest(Path(__file__)),
+        "concord": (CONCORD, SHA256),
+        "ca": digest(CA_BUNDLE),
+        "jni": {str(p.relative_to(JNI)): digest(p) for p in sorted(JNI.rglob("*"))
+                if p.is_file() and "target" not in p.relative_to(JNI).parts},
+        "cargo": digest(ROOT / ".cargo/config.toml"),
+        "ndk": digest(ndk / "source.properties"),
+        "tools": [subprocess.check_output(cmd, text=True, env=env).strip() for cmd in (
+            ["go", "version"], ["rustc", "-vV"], ["cargo", "--version"], ["rustfmt", "--version"],
+            ["cmake", "--version"], [host / "bin/clang", "--version"],
+        )],
+        "flags": {k: v for k, v in env.items() if k.startswith((
+            "CARGO_PROFILE_", "CARGO_TARGET_", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
+            "CFLAGS", "CXXFLAGS", "LDFLAGS", "GOFLAGS", "GOEXPERIMENT", "CONCORD_"))},
+    }
+    if inputs["ca"] != CA_SHA256:
+        raise ValueError("Unexpected FlClash CA bundle digest")
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def verify_library(reader: Path, path: Path, abi: str) -> str:
+    with path.open("rb") as stream:
+        header = stream.read(20)
+    elf_class, machine = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62)}[abi]
+    if (header[:6] != b"\x7fELF" + bytes([elf_class, 1]) or header[16:18] != b"\x03\0"
+            or int.from_bytes(header[18:20], "little") != machine):
+        raise ValueError(f"Invalid {abi} shared library: {path.name}")
+    headers = subprocess.check_output([reader, "-lW", path], text=True)
+    loads = [line.split() for line in headers.splitlines() if line.strip().startswith("LOAD ")]
+    if not loads or any(int(line[-1], 16) < 16384 for line in loads):
+        raise ValueError(f"{path.name} does not support 16 KiB pages")
+    return digest(path)
+
+
+def restore(archive: Path, output: Path, reader: Path, abi: str) -> bool:
+    if not archive.is_file() or archive.is_symlink():
+        return False
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with zipfile.ZipFile(archive) as bundle, tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+            if bundle.namelist() != [*LIBRARIES, "manifest.json"]:
+                return False
+            hashes = {}
+            for name in LIBRARIES:
+                path = Path(tmp) / name
+                with bundle.open(name) as src, path.open("wb") as dest:
+                    shutil.copyfileobj(src, dest)
+                hashes[name] = verify_library(reader, path, abi)
+            if json.loads(bundle.read("manifest.json")) != {"key": archive.stem, "sha256": hashes}:
+                return False
+            output.mkdir(exist_ok=True)
+            for name in LIBRARIES:
+                (Path(tmp) / name).replace(output / name)
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError):
+        return False
+    print(f"Verified Android core cache hit: {abi}")
+    return True
+
+
+def save(archive: Path, output: Path, hashes: dict) -> None:
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
+        staging = Path(tmp) / archive.name
+        with zipfile.ZipFile(staging, "w") as bundle:
+            for name in LIBRARIES:
+                bundle.write(output / name, name)
+            bundle.writestr("manifest.json", json.dumps({"key": archive.stem, "sha256": hashes}))
+        staging.replace(archive)
+
+
+def build(cache: Path, core: Path, ndk: Path, abi: str) -> dict:
     target, clang = TARGETS[abi]
     short = target.replace("-", "_")
     host = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-ar")).parent.parent
@@ -159,28 +233,40 @@ def build(cache: Path, core: Path, ndk: Path, abi: str) -> None:
                    cwd=JNI, env=env, check=True)
     output = OUTPUT / "jniLibs" / abi
     output.mkdir(parents=True, exist_ok=True)
+    hashes = {}
     for path in (dist / LIBRARIES[0], dist / LIBRARIES[1], cargo_target / target / "release" / LIBRARIES[2]):
-        headers = subprocess.check_output([host / "bin/llvm-readelf", "-lW", path], text=True)
-        loads = [line.split() for line in headers.splitlines() if line.strip().startswith("LOAD ")]
-        if not loads or any(int(line[-1], 16) < 16384 for line in loads):
-            raise ValueError(f"{path.name} does not support 16 KiB pages")
+        hashes[path.name] = verify_library(host / "bin/llvm-readelf", path, abi)
         shutil.copy2(path, output / path.name)
-        print(abi, path.name, digest(path))
+        print(abi, path.name, hashes[path.name])
+    return hashes
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--abi", choices=TARGETS, action="append", help="Repeat or omit for all three")
     parser.add_argument("--cache", type=Path, default=OUTPUT / "native")
+    parser.add_argument("--library-cache", type=Path, help="Trusted, persistent Android library directory")
     args = parser.parse_args()
     verify_build_inputs(allow_archive=True)
     cache = args.cache.resolve()
     ndk = (Path(os.environ["ANDROID_HOME"]) / "ndk" / NDK).resolve()
     if not (ndk / "source.properties").is_file():
         raise FileNotFoundError(f"Install Android NDK {NDK}")
-    core = sources(cache)
+    host = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-ar")).parent.parent
+    key = fingerprint(ndk, host) if args.library_cache else None
+    core = None
     for abi in args.abi or TARGETS:
-        build(cache, core, ndk, abi)
+        output = OUTPUT / "jniLibs" / abi
+        if args.library_cache:
+            archive = args.library_cache / f"{key}-{abi}.zip"
+            if restore(archive, output, host / "bin/llvm-readelf", abi):
+                continue
+            print(f"Android core cache miss: {abi}")
+        if core is None:
+            core = sources(cache)
+        hashes = build(cache, core, ndk, abi)
+        if args.library_cache:
+            save(archive, output, hashes)
 
 
 if __name__ == "__main__":

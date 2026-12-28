@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       hosted_android:
-        description: Use a GitHub-hosted Mac for both Android jobs on this run
+        description: Use a GitHub-hosted Mac for this Android build
         type: boolean
         default: false
 
@@ -85,8 +85,7 @@ jobs:
           python3 tool/check_admin_helper.py
 
   macos:
-    needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -130,11 +129,10 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  android-core:
+  android:
     if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
-    name: Android cores
     # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
-    runs-on: &android-runner >-
+    runs-on: >-
       ${{ fromJSON(
       vars.ANDROID_RUNNER == 'self-hosted' &&
       github.repository == 'huarunwin/huarunwin' &&
@@ -142,46 +140,45 @@ jobs:
       github.ref_protected &&
       (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
       '["self-hosted","macOS","X64","huarunwin-android"]' || '["macos-15"]') }}
-    timeout-minutes: 120
+    timeout-minutes: 210
+    defaults:
+      run:
+        shell: bash
     env:
       CARGO_NET_RETRY: '6'
     # Build all ABIs on one host to share Cargo artifacts.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: true
+          submodules: recursive
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
+      - name: Enable private development cache
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        run: |
+          echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
+          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
       - name: Install Android cross-compilers
         run: |
-          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1'
+          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-37.0' 'build-tools;37.0.0'
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-          case "$(uname -m)" in
-            arm64) arch=arm64; sha=dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2 ;;
-            x86_64) arch=amd64; sha=b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750 ;;
-            *) exit 1 ;;
-          esac
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 "https://go.dev/dl/go1.27.3.darwin-$arch.tar.gz" -o go.tar.gz
-          echo "$sha  go.tar.gz" | shasum -a 256 -c -
-          tar -xzf go.tar.gz
-          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          bash tool/ci/setup_android_go.sh
       - name: Build and verify Concord and JNI
-        run: python3 tool/build_proxy_android.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: android-cores
-          path: build/proxy/jniLibs/*/*.so
-          if-no-files-found: error
-          retention-days: 2
-          overwrite: true
+        run: |
+          args=()
+          if [[ -n "${ANDROID_BUILD_CACHE:-}" ]]; then
+            args+=(--library-cache "$ANDROID_BUILD_CACHE/cores")
+          fi
+          python3 tool/build_proxy_android.py "${args[@]}"
+      - name: Resolve release version
+        id: android_metadata
+        if: github.event_name != 'pull_request'
+        run: python3 tool/ci/release.py metadata
       - name: Collect corresponding proxy sources
         if: github.event_name != 'pull_request'
-        run: |
-          python3 tool/ci/release.py metadata
-          python3 tool/package_proxy_sources.py
+        run: python3 tool/package_proxy_sources.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request'
         with:
@@ -191,25 +188,6 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
-
-  android:
-    needs: android-core
-    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
-    runs-on: *android-runner
-    timeout-minutes: 90
-    env:
-      CARGO_NET_RETRY: '6'
-      RUSTUP_TOOLCHAIN: '1.99.0'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Validate formal tag Hub changelog
-        run: python3 tool/ci/release.py validate
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
         with:
           distribution: temurin
@@ -219,30 +197,21 @@ jobs:
         with:
           channel: stable
           flutter-version-file: .fvmrc
-          cache: ${{ github.ref_type != 'tag' }}
+          cache: ${{ runner.environment == 'github-hosted' && github.ref_type != 'tag' }}
+          cache-path: ${{ github.ref_type == 'tag' && format('{0}/flutter-sdk', runner.temp) || '' }}
       - name: Verify the pinned Flutter SDK
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: android-cores
-          path: build/proxy/jniLibs
-      - name: Install pinned Android SDK
-        run: |
-          bash tool/ci/install_android_sdk.sh \
-            'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
       - name: Install FlClash native toolchain
-        run: rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          echo 'RUSTUP_TOOLCHAIN=1.99.0' >> "$GITHUB_ENV"
       - name: Compile Android application and instrumentation
         run: |
           flutter build apk --debug --no-pub
           cd android
           ./gradlew :app:assembleDebugAndroidTest
-      - name: Resolve release version
-        id: android_metadata
-        if: github.event_name != 'pull_request'
-        run: python3 tool/ci/release.py metadata
       - name: Build and verify signed APKs
         if: github.event_name != 'pull_request'
         env:

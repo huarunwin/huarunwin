@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-29 Android 构建缓存与单任务打包
+
+在本机独立检出目录用固定子模块和工具链验证。首次未使用内核成品缓存，三架构源码编译耗时 36 分 18 秒。移走原生编译目录和全部输出后，重新运行同一命令，恢复与校验耗时 2.26 秒。三个 ABI 共 9 个库逐字节匹配本次编译和 [#67](https://github.com/huarunwin/huarunwin/actions/runs/52302404834) 留存的产物。修改缓存副本内 arm64 JNI 的一个字节并重新打 ZIP 后，脚本拒绝恢复，未写入输出。Go 安装脚本在禁止下载时能复用正确归档并拒绝损坏的归档。
+
+用恢复出的库构建 Debug APK 和 instrumentation APK 共耗时 7 分 30 秒。一次性测试证书签名、分架构打包和发布脚本的 APK 校验共耗时 8 分 36 秒，三份 APK 的签名记录及摘要均匹配。单独打包的代理源码归档通过内部清单的 666 项摘要校验。以上计时只覆盖列出的步骤，已有依赖缓存，未使用仓库签名密钥，未在设备上安装或执行 instrumentation 测试。
+
+已通过 `python3 tool/ci/check_flclash.py`、构建脚本单元测试（55 项）、`fvm flutter pub get --enforce-lockfile`、`fvm flutter analyze --no-pub`、actionlint 1.7.12、Go 安装脚本的 `bash -n` 和 `git diff --check`。
+
 ## 2026-12-28 Android 自托管 runner 配置
 
 已通过 GitHub API 确认全部外部贡献者的 fork PR 工作流需要审批，`dev` 和版本标签规则已启用，只有一台在线 Intel Mac 匹配专用标签，`ANDROID_RUNNER` 为 `self-hosted`。已核对服务加载的启动脚本与仓库副本一致，构建目录与个人工作区分开。常驻服务仍使用本机账户，文件访问限制无法提供虚拟机级别的隔离。
