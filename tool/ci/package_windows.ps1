@@ -40,7 +40,6 @@ Copy-Item -LiteralPath (Join-Path $bundle 'huarunwin.exe'), (Join-Path $bundle '
 foreach ($file in $proxyFiles) {
   Copy-Item -LiteralPath (Join-Path $bundle $file) -Destination $stage
 }
-Get-ChildItem -LiteralPath $bundle -Filter '*.dll' -File | Copy-Item -Destination $stage
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
@@ -72,7 +71,15 @@ function TestArchitecture([string]$path) {
   } finally { $reader.Dispose() }
 }
 
-Get-ChildItem -LiteralPath $runtime.FullName -Filter '*.dll' -File | ForEach-Object {
+# CMake also installs CRT DLLs into the Flutter bundle. Only stage those
+# names from the selected Redist after checking their PE architecture.
+$runtimeDlls = @(Get-ChildItem -LiteralPath $runtime.FullName -Filter '*.dll' -File)
+if ($runtimeDlls.Count -eq 0) { throw "Empty Visual C++ runtime for $target" }
+Get-ChildItem -LiteralPath $bundle -Filter '*.dll' -File |
+  Where-Object { $_.Name -notin $runtimeDlls.Name } |
+  Copy-Item -Destination $stage
+
+$runtimeDlls | ForEach-Object {
   if (TestArchitecture $_.FullName) {
     Copy-Item -LiteralPath $_.FullName -Destination $stage
   } else {
