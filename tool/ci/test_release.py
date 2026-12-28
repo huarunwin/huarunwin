@@ -14,7 +14,7 @@ import zipfile
 
 from release import (ABIS, ABI_VERSION_OFFSETS, APPLICATION_ID, HUB_UPDATES_URL, check_tag,
                      current_commit, main, metadata, public_asset, publish, release_notes, validate_channel,
-                     validate_hub_changelog, verify_client_source, verify_public)
+                     validate_hub_changelog, verify_client_source, verify_packages, verify_public)
 
 
 SHA = "a" * 40
@@ -89,7 +89,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(identity(updates=updates)["changes"], [])
 
     def test_disallow_other_branches_and_reserved_tag(self):
-        for ref in ("refs/heads/main", "refs/heads/feature", "refs/tags/pre"):
+        for ref in ("refs/heads/main", "refs/heads/feature", "refs/heads/ci/hosted-packaging", "refs/tags/pre"):
             with self.assertRaises(ValueError):
                 identity(ref)
 
@@ -406,6 +406,34 @@ class PublicationTests(unittest.TestCase):
                     self.assertFalse(request.has_header("Authorization"))
                     self.assertEqual(request.full_url, f"https://github.com/example/app/archive/{SHA}.zip")
                     self.assertEqual(git.call_args.args[0][-1], SHA)
+
+    def test_hosted_build_cannot_publish_and_checks_downloaded_artifacts(self):
+        env = {"GITHUB_REF": "refs/heads/ci/hosted-packaging", "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "42"}
+        info = metadata(env, PUBSPEC, UPDATES, packaging_only=True)
+        self.assertIsNone(info["tag"])
+        self.assertEqual(info["app_version"], "0.1.0-ci.42")
+        self.assertEqual(info["update_channel"], "debug")
+        with (patch("release.OUTPUT", self.directory), patch("release.read_hub_updates", return_value=UPDATES),
+              patch.dict(os.environ, env), patch("release.GitHub") as api, patch("builtins.print")):
+            (self.directory / "metadata.json").write_text(json.dumps(info))
+            with patch("sys.argv", ["release.py", "publish"]), self.assertRaisesRegex(ValueError, "Only dev"):
+                main()
+            api.assert_not_called()
+            _, _, files, _, _ = self.public_build(dict(info, tag="fixture"))
+            packages = self.directory / "packages"
+            packages.mkdir()
+            for name in info["assets"][:-1]:
+                (packages / name).write_bytes(files[name])
+            verify_packages(info, packages)
+            checksums = packages / info["assets"][-1]
+            self.assertEqual(checksums.read_text(), files[checksums.name].decode())
+            checksums.unlink()
+            (packages / f'{info["asset_stem"]}-android-arm64-v8a.apk').write_bytes(b"wrong APK")
+            with self.assertRaisesRegex(ValueError, "signing record"):
+                verify_packages(info, packages)
+            (packages / info["assets"][0]).unlink()
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                verify_packages(info, packages)
 
     def test_public_downloads_have_matching_hashes_and_android_identities(self):
         check, replies, payloads, records, manifests = self.public_build(self.info)

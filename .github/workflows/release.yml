@@ -3,7 +3,7 @@ run-name: Android / Linux / macOS / Windows · ${{ github.ref_name }} · ${{ git
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, ci/hosted-packaging]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
     # Version tags always build; release.py rejects leading zeroes and missing Hub changelogs.
     # Branch pushes skip documentation-only changes; the reserved pre tag never triggers.
@@ -43,8 +43,11 @@ concurrency:
 
 jobs:
   build:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
-    runs-on: macos-15
+    if: &build-eligible >-
+      (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
+      github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/ci/hosted-packaging' ||
+      (github.ref_type == 'tag' && github.ref_name != 'pre')
+    runs-on: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'macos-latest' || 'macos-15' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -85,7 +88,7 @@ jobs:
           python3 tool/check_admin_helper.py
 
   macos:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/ci/hosted-packaging' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -94,7 +97,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            os: macos-15
+            os: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'macos-latest' || 'macos-15' }}
           - arch: amd64
             os: macos-15-intel
     defaults:
@@ -130,10 +133,11 @@ jobs:
           overwrite: true
 
   android:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
+    if: *build-eligible
     # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
     runs-on: >-
       ${{ fromJSON(
+      github.ref == 'refs/heads/ci/hosted-packaging' && '["ubuntu-24.04"]' ||
       vars.ANDROID_RUNNER == 'self-hosted' &&
       github.repository == 'huarunwin/huarunwin' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_android)) &&
@@ -159,12 +163,18 @@ jobs:
         run: |
           echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
           echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
+      - name: Set up Go for Android on Linux
+        if: runner.os == 'Linux'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.3'
+          cache: false
       - name: Install Android cross-compilers
         run: |
           bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-37.0' 'build-tools;37.0.0'
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-          bash tool/ci/setup_android_go.sh
+          if [[ "$RUNNER_OS" == macOS ]]; then bash tool/ci/setup_android_go.sh; fi
       - name: Build and verify Concord and JNI
         run: |
           args=()
@@ -235,7 +245,7 @@ jobs:
           compression-level: 0
 
   windows:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
+    if: *build-eligible
     name: Windows ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -315,7 +325,7 @@ jobs:
           overwrite: true
 
   linux:
-    if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
+    if: *build-eligible
     name: Linux amd64
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -392,9 +402,33 @@ jobs:
           test -n "$archive"
           bash tool/ci/test_linux_package.sh "$archive"
 
+  verify-packages:
+    needs: [macos, android, windows, linux, linux-smoke]
+    if: github.ref == 'refs/heads/ci/hosted-packaging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: build/release/packages
+      - name: Verify package set and Android signing manifest without publishing
+        run: python3 tool/ci/release.py verify-packages
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checksums
+          path: build/release/packages/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   release:
     needs: [build, macos, android, windows, linux, linux-smoke]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

@@ -99,13 +99,16 @@ def check_tag(tag):
     return version
 
 
-def metadata(env, pubspec, updates):
+def metadata(env, pubspec, updates, *, packaging_only=False):
     match = re.search(r"^version:\s*[\"']?([^\s\"']+)", pubspec, re.MULTILINE)
     base = re.fullmatch(SEMVER, match[1]) if match else None
     if not base:
         raise ValueError("pubspec.yaml must contain a semantic version")
     ref = env["GITHUB_REF"]
-    if ref == "refs/heads/dev":
+    if packaging_only and ref == "refs/heads/ci/hosted-packaging":
+        tag, pre, version = None, True, base[1]
+        app_version = f'{version}-ci.{env["GITHUB_RUN_NUMBER"]}'
+    elif ref == "refs/heads/dev":
         tag, pre, version = "pre", True, base[1]
         app_version = f'{version}-pre.{env["GITHUB_RUN_NUMBER"]}'
     elif ref.startswith("refs/tags/") and ref != "refs/tags/pre":
@@ -125,7 +128,7 @@ def metadata(env, pubspec, updates):
     changes = validate_hub_changelog(updates, app_version, channel=channel, required=not pre)
     return dict(tag=tag, prerelease=pre, sha=sha, build_name=version,
                 build_number=number, asset_stem=stem, app_version=app_version,
-                version=app_version if tag == "pre" else tag,
+                version=app_version if pre else tag,
                 changes=changes, update_channel=channel,
                 assets=[f"{stem}-{suffix}" for suffix in PACKAGES]
                 + [f"{stem}.sha256"])
@@ -389,6 +392,10 @@ def verify_public(api, repo, info, run_url, checksums_path):
         if actual != digest:
             raise ValueError(f"Public download digest mismatch: {name}")
         print(f"Verified public download: {name}")
+    verify_signing_manifest(info, signing, expected, build_number)
+
+
+def verify_signing_manifest(info, signing, expected, build_number):
     records = {record["file"]: record for record in signing["packages"]}
     if (signing["channel"] != info["update_channel"] or len(records) != len(ABIS)
             or len(signing["packages"]) != len(records)):
@@ -406,6 +413,23 @@ def verify_public(api, repo, info, run_url, checksums_path):
         certificates.add(record["certificateSha256"])
     if len(certificates) != 1:
         raise ValueError("Android split APKs must share the same signing identity")
+
+
+def verify_packages(info, directory):
+    names = info["assets"][:-1]
+    if set(p.name for p in directory.iterdir()) != set(names):
+        raise ValueError("Missing or unexpected package files")
+    digests = {}
+    for name in names:
+        path = directory / name
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"Missing or empty package: {name}")
+        digests[name] = file_digest(path)
+        print(f"Verified {name}: {path.stat().st_size} bytes")
+    signing = json.loads((directory / f'{info["asset_stem"]}-android-signing.json').read_text())
+    verify_signing_manifest(info, signing, digests, int(info["build_number"]))
+    (directory / info["assets"][-1]).write_text(
+        "".join(f"{digest}  {name}\n" for name, digest in digests.items()), encoding="ascii")
 
 
 def publish(api, info, directory, run_url):
@@ -499,9 +523,12 @@ def main():
             print("Public Hub changelog is valid.")
         else:
             print("No formal tag; prepared Hub changelog is not required.")
-    elif command == "metadata":
+    elif command in ("metadata", "verify-packages"):
         info = metadata(os.environ, Path("pubspec.yaml").read_text(),
-                        read_hub_updates())
+                        read_hub_updates(), packaging_only=True)
+        if command == "verify-packages":
+            verify_packages(info, OUTPUT / "packages")
+            return
         OUTPUT.mkdir(parents=True, exist_ok=True)
         (OUTPUT / "metadata.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
         if os.environ.get("GITHUB_OUTPUT"):
@@ -532,7 +559,7 @@ def main():
                 summary.write(f'[Release](https://github.com/{repo}/releases/tag/{quote(info["tag"], safe="")})\n'
                               if result else "源码已有更新，本次未覆盖 Release。\n")
     else:
-        raise ValueError("Usage: python3 tool/ci/release.py validate|metadata|publish|check-tag vX.Y.Z")
+        raise ValueError("Usage: python3 tool/ci/release.py validate|metadata|verify-packages|publish|check-tag vX.Y.Z")
 
 
 if __name__ == "__main__":
