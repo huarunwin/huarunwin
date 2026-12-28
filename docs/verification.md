@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-28 Android 自托管 runner 配置
+
+已通过 GitHub API 确认全部外部贡献者的 fork PR 工作流需要审批，`dev` 和版本标签规则已启用，只有一台在线 Intel Mac 匹配专用标签，`ANDROID_RUNNER` 为 `self-hosted`。已核对服务加载的启动脚本与仓库副本一致，构建目录与个人工作区分开。常驻服务仍使用本机账户，文件访问限制无法提供虚拟机级别的隔离。
+
+工作流通过 actionlint 1.7.12 和 YAML 解析，启动脚本通过 `bash -n`，差异通过 `git diff --check`。本次配置检查未执行编译、签名或发布，未验证真实任务在启动钩子中的环境变量，也未验证断电后的清理。
+
 ## 2026-12-28 FlClash 嵌入边界修复与门禁
 
 Fork `huarunwin` 分支已推送[适配提交 36440ce9](https://github.com/huarunwin/FlClash/commit/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095)（上游基准 `3bd22c49`、Concord `75f4014f`、Prism UI `c661c804` 均未变化），主仓已同步子模块指针、离线许可、适配规范与 `AGENTS.md` 嵌入红线。

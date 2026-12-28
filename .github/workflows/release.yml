@@ -23,6 +23,11 @@ on:
       - '!**/.gitignore'
       - 'docs/privacy.md'
   workflow_dispatch:
+    inputs:
+      hosted_android:
+        description: Use a GitHub-hosted Mac for both Android jobs on this run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -128,9 +133,19 @@ jobs:
   android-core:
     if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
     name: Android cores
-    runs-on: macos-15
+    # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
+    runs-on: &android-runner >-
+      ${{ fromJSON(
+      vars.ANDROID_RUNNER == 'self-hosted' &&
+      github.repository == 'huarunwin/huarunwin' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_android)) &&
+      github.ref_protected &&
+      (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
+      '["self-hosted","macOS","X64","huarunwin-android"]' || '["macos-15"]') }}
     timeout-minutes: 120
-    # Build all ABIs on one host to share Cargo artifacts and avoid three runner queues.
+    env:
+      CARGO_NET_RETRY: '6'
+    # Build all ABIs on one host to share Cargo artifacts.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -180,8 +195,11 @@ jobs:
   android:
     needs: android-core
     if: (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre')
-    runs-on: macos-15
+    runs-on: *android-runner
     timeout-minutes: 90
+    env:
+      CARGO_NET_RETRY: '6'
+      RUSTUP_TOOLCHAIN: '1.99.0'
     defaults:
       run:
         shell: bash
@@ -228,6 +246,8 @@ jobs:
       - name: Build and verify signed APKs
         if: github.event_name != 'pull_request'
         env:
+          # Runner temp is also cleared at job boundaries after an interrupted build.
+          TMPDIR: ${{ runner.temp }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets[format('{0}_KEYSTORE_BASE64', steps.android_metadata.outputs.android_signing_prefix)] }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets[format('{0}_KEYSTORE_PASSWORD', steps.android_metadata.outputs.android_signing_prefix)] }}
           ANDROID_KEY_ALIAS: ${{ secrets[format('{0}_KEY_ALIAS', steps.android_metadata.outputs.android_signing_prefix)] }}
