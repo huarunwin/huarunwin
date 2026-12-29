@@ -7,8 +7,9 @@ import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
 import 'package:huarunwin/main.dart';
 import 'package:huarunwin/services/app_controller.dart';
-import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
+
+import 'widget_downloads.dart';
 
 void main() {
   for (final size in [const Size(1240, 900), const Size(390, 844)]) {
@@ -36,7 +37,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        HuarunApp(controller: controller, downloads: DownloadManager(folder)),
+        HuarunApp(controller: controller, downloads: WidgetDownloads(folder)),
       );
       await tester.pumpAndSettle();
       final field = find.byType(TextField);
@@ -99,7 +100,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      HuarunApp(controller: controller, downloads: DownloadManager(folder)),
+      HuarunApp(controller: controller, downloads: WidgetDownloads(folder)),
     );
     await tester.pumpAndSettle();
     expect(find.text('Mac Example'), findsOneWidget);
