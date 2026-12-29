@@ -15,10 +15,13 @@
 </div>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/preview-dark.png">
-    <img src="docs/images/preview.png" alt="华润赢在桌面与 Android 手机上的应用目录预览" width="96%">
-  </picture>
+  <strong>常规模式</strong><br>
+  <img src="docs/images/preview.png" alt="华润赢发现页：桌面和手机均展示全部平台的应用，桌面为网格，手机为列表" width="96%">
+</p>
+
+<p align="center">
+  <strong>翻墙优先</strong><br>
+  <img src="docs/images/preview-proxy.png" alt="华润赢代理仪表盘：桌面端和 Android 端展示示例订阅、出站模式、策略组和网络速度" width="96%">
 </p>
 
 华润赢是一个**跨平台的翻墙应用商店**，汇集代理客户端、服务端、订阅工具、规则与配置，并提供 VPS 与机场的公开资料。你可以在这里发现、下载、安装和管理翻墙工具，也可以通过内置的 [FlClash](https://github.com/concord-net/FlClash)（基于 Concord 内核）直接导入订阅、选择节点并连接，无需另装代理客户端。
