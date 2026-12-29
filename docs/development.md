@@ -46,6 +46,21 @@ python tool/ci/verify_local.py build/release/local.3
 
 [本地验包脚本](../tool/ci/verify_local.py) 检查计时记录、文件集合、APK 签名清单与摘要、Windows ZIP 完整性、Linux 可执行权限和两份桌面包中的内核摘要。通过后在批次目录写入 `benchmark.json` 和 `*.sha256`。该流程仅用于本地测试，不取代完整发行包及配套源码检查。
 
+### 本机桌面 ARM64 交叉打包
+
+`ci/local-packaging` 分支的 `--arm64` 仅供准备好交叉工具链的 Windows x64 或 Linux x64 检出使用，不改变 Actions 矩阵、客户端更新配置或正式发行清单。两套架构共享 Flutter 临时输出，必须串行构建，切换架构时核对原生插件、内核、助手和 Dart 快照的实际架构。
+
+先按上文准备相应平台的 x64 环境。Flutter 3.50.3 的高层命令会选择 Windows 主机架构或拒绝 Linux x64 → arm64；本地脚本只用它生成项目配置，再由目标架构的 CMake 工程调用 Flutter 自带的 `release_bundle_<平台>-arm64_assets`。使用独立的 FVM 缓存，避免覆盖日常开发所用 SDK。下面是本次工具链的准备条件：
+
+- 核对 `.fvm/flutter_sdk/bin/cache/engine.stamp`。本次为 `95122026668d749d712dbdb069255e7385e5029f`，从 Flutter 官方 `https://storage.googleapis.com/flutter_infra_release/flutter/<engine>/` 获取目标 `windows-arm64-release/windows-arm64-flutter.zip` 或 `linux-arm64-release/linux-arm64-flutter-gtk.zip`，解压到该 SDK 的 `bin/cache/artifacts/engine/<平台>-arm64-release/`。保留 Windows PDB。使用同一引擎版本的 ICU 数据和 Windows C++ 包装源码。Windows 包的快照生成器可在 x64 上运行；Linux 使用 QEMU 用户态执行原版 ARM64 `gen_snapshot`，需提供对应动态加载器和运行库。不能用 x64 的引擎或快照替代。
+- 两个 Rust 工具链（1.99.0、1.100.0）都安装对应平台的目标。Flutter 钩子仅转发部分环境变量；需要传给 Rust 构建脚本的编译器、归档工具、头文件和库路径可通过独立的 `CARGO_HOME/config.toml` 的 `[env]` 提供。不要把机器路径写入仓库配置。
+- Windows 需要 Visual Studio 2022 的 x64→ARM64 编译器、ARM64 MSBuild 目标、Windows SDK、ARM64 CRT 库与可再分发 DLL。使用带目标架构的开发者环境，`cl`、`link`、`lib` 都必须产出 ARM64，汇编用目标为 `aarch64-pc-windows-msvc` 的 clang-cl，Go 使用 LLVM-MinGW 的 `aarch64-w64-mingw32-clang`。Rust 目标为 `aarch64-pc-windows-msvc`。BoringSSL 的 CMake 工具链需在包含 Concord 自带的 `cmake/boring-arm64-windows.cmake` 前设置 `CMAKE_SYSTEM_NAME=Windows` 和 `CMAKE_SYSTEM_PROCESSOR=ARM64`；若由 Cargo 指定，使用带连字符的目标专用键 `CMAKE_TOOLCHAIN_FILE_aarch64-pc-windows-msvc`。可用 `VCToolsRedistDir` 指向包含 `arm64/Microsoft.VC*.CRT` 的目录。
+- Linux 使用 `aarch64-unknown-linux-gnu` 和 Ubuntu 24.04 arm64 sysroot，含 GTK、libsecret、liblzma 等开发包。设置 `HUARUNWIN_ARM64_SYSROOT`、`HUARUNWIN_ARM64_TOOLCHAIN`，分别指向 sysroot 和 CMake 交叉工具链文件。工具链需设置 Linux、aarch64，并将编译器、链接器和归档工具以 `FILEPATH` 写入 CMake 缓存；Flutter 还会在 C++ 编译器旁查找 `clang`。Cargo 指定目标 linker、CC、CXX、AR、pkg-config 目录和 bindgen 的 ARM64 头文件，确保不链接主机库。
+
+在相应的独立环境中运行 `python tool/ci/package_local.py windows --arm64 --number 3` 或 `python3 tool/ci/package_local.py linux --arm64 --number 3`。将同版本的三份 ARM64 桌面产物和两份 `local-<平台>-arm64.json` 加入上述六包批次的副本，使用 `python tool/ci/verify_local.py <批次目录> --include-arm64` 检查共九份包及一份 Android 清单。实际验证范围见[验证记录](verification.md)。
+
+Linux x64 上需另备 `xvfb-run`、`xwininfo`、QEMU 用户态模拟器和 sysroot 内的 Mesa 软件渲染库。保留 `HUARUNWIN_ARM64_SYSROOT`，用 `QEMU_AARCH64` 指向模拟器（默认 `qemu-aarch64`），执行 `bash tool/ci/test_linux_arm64.sh <linux-arm64.tar.gz>`。脚本先验包，再在临时解压目录为子进程加上 QEMU 启动器，检查窗口、内核连接和状态调用；不需要注册系统级 binfmt。原 tar.gz、应用和内核二进制不变。模拟启动不能替代 ARM64 真机验收。
+
 ## 桌面嵌入版
 
 Flutter 的 setup 钩子按目标架构生成内核、tsnet 库及 Windows／Linux 的代理助手。输出位于子模块的 `libclash/embedded-<平台>-<架构>/`，由 `current` 指向同次构建。macOS 的 `macos/embed_concord.sh` 按 Xcode 要求的架构合并、签名。Windows 和 Linux 通过 CMake 3.19 或更高版本读取清单并校验内核摘要。Windows x64 需要 MinGW GCC 和 NASM，ARM64 需要支持 aarch64 的 LLVM-MinGW。Linux 需要 GTK、libsecret 的开发文件和 C 编译器。

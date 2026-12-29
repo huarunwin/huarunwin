@@ -12,9 +12,15 @@ case "$(uname -m)" in
   *) echo 'Linux packages must be built on an amd64 runner' >&2; exit 1 ;;
 esac
 
-bundle="$PWD/build/linux/x64/release/bundle"
+arch=${1:-amd64}
+case "$arch" in
+  amd64) target=x64 ;;
+  arm64) target=arm64 ;;
+  *) echo 'Unsupported Linux architecture' >&2; exit 1 ;;
+esac
+bundle="$PWD/build/linux/$target/release/bundle"
 output="$PWD/build/release/packages"
-stage="$PWD/build/release/linux-amd64"
+stage="$PWD/build/release/linux-$arch"
 for required in \
   "$bundle/huarunwin" \
   "$bundle/FlClashCore" \
@@ -27,12 +33,15 @@ for required in \
   [[ -e "$required" ]] || { echo "Missing Flutter bundle entry: $required" >&2; exit 1; }
 done
 [[ -x "$bundle/huarunwin" ]] || { echo 'Linux launcher is not executable' >&2; exit 1; }
+if [[ "$arch" == arm64 ]]; then
+  python3 tool/ci/check_arm64.py linux "$bundle"
+fi
 
 rm -rf "$stage"
 mkdir -p "$output" "$stage"
 cp -a "$bundle/." "$stage/"
 
-package="$output/${ASSET_STEM}-linux-amd64.tar.gz"
+package="$output/${ASSET_STEM}-linux-$arch.tar.gz"
 rm -f "$package"
 tar -czf "$package" -C "$stage" .
 tar -tzf "$package" >/dev/null

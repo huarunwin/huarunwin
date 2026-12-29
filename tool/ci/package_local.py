@@ -73,6 +73,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("windows", "linux", "android", "android-core", "android-apk"))
     parser.add_argument("--number", type=int, default=1)
+    parser.add_argument("--arm64", action="store_true", help="Cross-build desktop ARM64 on an x64 host")
     parser.add_argument("--jobs", type=int, default=min(6, max(1, (os.cpu_count() or 2) // 2)),
                         help="Limit native and Gradle workers per build (default: half the CPUs, up to 6)")
     parser.add_argument("--no-core-cache", action="store_true", help="Skip Android library archives")
@@ -81,6 +82,10 @@ def main():
         parser.error("Local builds only; use a build number between 1 and 65535")
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.arm64 and (args.target not in ("windows", "linux")
+                       or platform.system().lower() != args.target
+                       or platform.machine().lower() not in ("amd64", "x86_64")):
+        parser.error("--arm64 requires a matching Windows or Linux x64 host")
     configure_workers(args.jobs)
     os.chdir(ROOT)
     if args.target != "android-core":
@@ -100,7 +105,8 @@ def main():
                 r"\d+\.\d+\.\d+-local\.\d+", json.loads(metadata.read_text()).get("app_version", "")):
             parser.error("Refusing to overwrite existing release metadata; use a separate checkout")
         metadata.write_text(json.dumps(info))
-    report = release / f"local-{args.target}.json"
+    report_target = args.target + ("-arm64" if args.arm64 else "")
+    report = release / f"local-{report_target}.json"
     timings = {}
 
     def step(label, *command, env=None):
@@ -119,13 +125,16 @@ def main():
             print(f"{label}: {elapsed}s, success={ok}", flush=True)
 
     if args.target == "windows":
-        arch = "arm64" if platform.machine().lower() == "arm64" else "amd64"
+        arch = "arm64" if args.arm64 or platform.machine().lower() == "arm64" else "amd64"
         with desktop_cache("windows", arch):
+            options = ["-CrossArm64"] if args.arm64 else []
             step("windows-" + arch, "pwsh", "-NoProfile", "-File", "tool/ci/package_windows.ps1",
-                 "-Architecture", arch)
+                 "-Architecture", arch, *options)
     elif args.target == "linux":
-        with desktop_cache("linux", "amd64"):
-            step("linux-amd64", sys.executable, "tool/ci/build.py", "package-linux")
+        arch = "arm64" if args.arm64 else "amd64"
+        with desktop_cache("linux", arch):
+            options = ["--arm64"] if args.arm64 else []
+            step("linux-" + arch, sys.executable, "tool/ci/build.py", "package-linux", *options)
     elif args.target in ("android", "android-core"):
         cache_args = []
         if not args.no_core_cache:

@@ -1,14 +1,20 @@
 param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('amd64', 'arm64')]
-  [string]$Architecture
+  [string]$Architecture,
+  [switch]$CrossArm64
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Set-Location (Join-Path $PSScriptRoot '../..')
 
 $target = if ($Architecture -eq 'amd64') { 'x64' } else { 'arm64' }
-if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ine $target) {
+$hostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+if ($CrossArm64) {
+  if ($env:GITHUB_ACTIONS -eq 'true' -or $hostArch -ine 'x64' -or $Architecture -ne 'arm64') {
+    throw 'CrossArm64 is only for local x64 to ARM64 builds'
+  }
+} elseif ($hostArch -ine $target) {
   throw 'Windows packages must be built on a runner with the matching architecture'
 }
 $metadata = Get-Content -LiteralPath 'build/release/metadata.json' -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -23,11 +29,22 @@ if ($env:GITHUB_ACTIONS -ne 'true') {
   $flutterCommand = 'fvm'
   $flutterArguments += 'flutter'
 }
-& $flutterCommand @flutterArguments build windows --release --no-pub `
+$config = @()
+if ($CrossArm64) { $config += '--config-only' }
+& $flutterCommand @flutterArguments build windows --release --no-pub @config `
   --build-name $metadata.app_version --build-number $metadata.build_number `
   "--dart-define=HUARUNWIN_VERSION=$($metadata.app_version)" `
   "--dart-define=HUARUNWIN_UPDATE_CHANNEL=$($metadata.update_channel)"
 if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows build failed' }
+if ($CrossArm64) {
+  $argsCmake = @('-S', 'windows', '-B', 'build/windows/arm64', '-G', 'Visual Studio 17 2022',
+    '-A', 'ARM64', '-DFLUTTER_TARGET_PLATFORM=windows-arm64')
+  if ($env:VCToolsRedistDir) { $argsCmake += "-DMSVC_REDIST_DIR=$env:VCToolsRedistDir" }
+  cmake @argsCmake
+  if ($LASTEXITCODE) { throw 'Windows ARM64 configuration failed' }
+  cmake --build build/windows/arm64 --config Release --target INSTALL
+  if ($LASTEXITCODE) { throw 'Windows ARM64 compilation failed' }
+}
 
 $bundle = Join-Path $PWD "build/windows/$target/runner/Release"
 $proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'manifest.json')
@@ -52,6 +69,9 @@ $runtime = Get-ChildItem -LiteralPath (Join-Path $visualStudio 'VC/Redist/MSVC')
   Sort-Object { [Version]$_.Name } -Descending |
   ForEach-Object { Get-ChildItem -Path (Join-Path $_.FullName "$target/Microsoft.VC*.CRT") -Directory -ErrorAction SilentlyContinue } |
   Select-Object -First 1
+if ($CrossArm64 -and $env:VCToolsRedistDir) {
+  $runtime = Get-ChildItem -Path "$env:VCToolsRedistDir/arm64/Microsoft.VC*.CRT" -Directory | Select-Object -First 1
+}
 if ($null -eq $runtime) { throw "Missing Visual C++ runtime for $target" }
 
 function TestArchitecture([string]$path) {
@@ -112,7 +132,7 @@ Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Extension -in @('.ex
     if (-not (TestArchitecture $_.FullName)) { throw "Wrong architecture in bundle: $($_.Name)" }
   }
 $toolsVersion = (Get-Content -LiteralPath (Join-Path $visualStudio 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
-$dumpbin = Join-Path $visualStudio "VC/Tools/MSVC/$toolsVersion/bin/Host$target/$target/dumpbin.exe"
+$dumpbin = Join-Path $visualStudio "VC/Tools/MSVC/$toolsVersion/bin/Host$hostArch/$hostArch/dumpbin.exe"
 if (-not (Test-Path -LiteralPath $dumpbin)) { throw 'dumpbin is required to verify runtime dependencies' }
 Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Extension -in @('.exe', '.dll') } |
   ForEach-Object {
@@ -132,6 +152,10 @@ if ((Get-FileHash -LiteralPath $loopback -Algorithm SHA256).Hash -ne '0ccf6f4b2f
   throw 'Unexpected EnableLoopback.exe revision'
 }
 Copy-Item -LiteralPath $loopback -Destination $stage
+if ($CrossArm64) {
+  python tool/ci/check_arm64.py windows $stage
+  if ($LASTEXITCODE) { throw 'Windows ARM64 payload verification failed' }
+}
 AssertIdentity (Join-Path $stage 'huarunwin.exe')
 python tool/ci/build.py verify-documents (Join-Path $stage 'data/flutter_assets')
 if ($LASTEXITCODE -ne 0) { throw 'Missing or stale offline documents' }

@@ -1,4 +1,4 @@
-"""Check one isolated local Android, Windows x64 and Linux amd64 package set."""
+"""Check one isolated local Android, Windows and Linux package set."""
 
 import argparse
 import json
@@ -19,29 +19,47 @@ def check_core(read, core):
             raise ValueError(f"Packaged core digest mismatch: {core}")
 
 
-def check_desktop(packages, stem):
-    with zipfile.ZipFile(packages / f"{stem}-windows-amd64.zip") as archive:
+def check_desktop(packages, stem, arch):
+    def check_snapshot(read, name):
+        with read(name) as stream:
+            header = stream.read(20)
+        machine = 183 if arch == "arm64" else 62
+        if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != machine:
+            raise ValueError(f"Unexpected Dart snapshot architecture: {name} must be {arch}")
+
+    with zipfile.ZipFile(packages / f"{stem}-windows-{arch}.zip") as archive:
         required = {"huarunwin.exe", "HuarunWinProxyHelper.exe", "concord_tsnet.dll",
                     "flutter_windows.dll", "data/app.so"}
         if not required.issubset(archive.namelist()) or archive.testzip() is not None:
             raise ValueError("Incomplete or corrupt Windows portable ZIP")
         check_core(archive.open, "FlClashCore.exe")
-    with tarfile.open(packages / f"{stem}-linux-amd64.tar.gz") as archive:
+        check_snapshot(archive.open, "data/app.so")
+    with tarfile.open(packages / f"{stem}-linux-{arch}.tar.gz") as archive:
         for name in ("huarunwin", "HuarunWinProxyHelper", "FlClashCore"):
             item = archive.getmember("./" + name)
             if not item.isfile() or not item.mode & 0o111:
                 raise ValueError(f"Missing Linux executable: {name}")
         check_core(lambda name: archive.extractfile("./" + name), "FlClashCore")
+        check_snapshot(archive.extractfile, "./lib/libapp.so")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="Staged packages/ and three local-*.json reports")
+    parser.add_argument("directory", type=Path, help="Staged packages/ and local-*.json reports")
+    parser.add_argument("--include-arm64", action="store_true",
+                        help="Also require Windows ARM64 EXE/ZIP and Linux ARM64 tar.gz")
     args = parser.parse_args()
     directory = args.directory
     reports = {}
-    for target, steps in (("android", {*ABIS, "split-apks"}), ("windows", {"windows-amd64"}),
-                          ("linux", {"linux-amd64"})):
+    architectures = ["amd64", "arm64"] if args.include_arm64 else ["amd64"]
+    targets = {"android": {*ABIS, "split-apks"}}
+    suffixes = [*(f"android-{abi}.apk" for abi in ABIS), "android-signing.json"]
+    for arch in architectures:
+        for system in ("windows", "linux"):
+            target = system if arch == "amd64" else f"{system}-{arch}"
+            targets[target] = {f"{system}-{arch}"}
+        suffixes.extend([f"windows-{arch}-setup.exe", f"windows-{arch}.zip", f"linux-{arch}.tar.gz"])
+    for target, steps in targets.items():
         report = json.loads((directory / f"local-{target}.json").read_text())
         if set(report["steps"]) != steps or not all(s["success"] for s in report["steps"].values()):
             raise ValueError(f"Incomplete local build: {target}")
@@ -53,18 +71,17 @@ def main():
             or any(report["version"] != version for report in reports.values())):
         raise ValueError("Local package versions do not match")
     stem = "HuarunWin-" + version
-    suffixes = [*(f"android-{abi}.apk" for abi in ABIS), "android-signing.json",
-                "windows-amd64-setup.exe", "windows-amd64.zip", "linux-amd64.tar.gz"]
     info = dict(asset_stem=stem, app_version=version, build_number=match[2], update_channel="debug",
                 assets=[f"{stem}-{suffix}" for suffix in suffixes] + [stem + ".sha256"])
     packages = directory / "packages"
-    check_desktop(packages, stem)
+    for arch in architectures:
+        check_desktop(packages, stem, arch)
     verify_packages(info, packages)
     (packages / info["assets"][-1]).replace(directory / info["assets"][-1])
     seconds = round(sum(report["seconds"] for report in reports.values()), 2)
     summary = dict(version=version, seconds=seconds, platforms=reports)
     (directory / "benchmark.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"Verified six local packages; total packaging steps: {seconds:.2f}s")
+    print(f"Verified {len(suffixes) - 1} local packages; total packaging steps: {seconds:.2f}s")
 
 
 if __name__ == "__main__":

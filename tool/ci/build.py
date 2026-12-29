@@ -73,15 +73,36 @@ def package(architecture):
              "MACOS_ARCH": architecture})
 
 
-def package_linux():
+def package_linux(arm64=False):
     info = json.loads((ROOT / "build/release/metadata.json").read_text())
     OUTPUT.mkdir(parents=True, exist_ok=True)
     flags = ("--release", "--build-name", info["build_name"], "--build-number", info["build_number"],
              f'--dart-define=HUARUNWIN_VERSION={info["app_version"]}',
              f'--dart-define=HUARUNWIN_UPDATE_CHANNEL={info["update_channel"]}')
-    flutter("build", "linux", *flags)
-    verify_documents(ROOT / "build/linux/x64/release/bundle/data/flutter_assets")
-    run("bash", ROOT / "tool/ci/package_linux.sh",
+    if arm64:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("Linux ARM64 cross-builds are local only")
+        toolchain = Path(os.environ["HUARUNWIN_ARM64_TOOLCHAIN"]).resolve(strict=True)
+        sysroot = Path(os.environ["HUARUNWIN_ARM64_SYSROOT"]).resolve(strict=True)
+        lib = sysroot / "usr/lib/aarch64-linux-gnu"
+        if not (lib / "pkgconfig/gtk+-3.0.pc").is_file():
+            raise ValueError("ARM64 sysroot must contain GTK development libraries")
+        # Flutter's high-level build command selects the host architecture. The
+        # generated CMake backend accepts the explicit linux-arm64 assemble target.
+        flutter("build", "linux", "--config-only", "--no-pub", *flags)
+        directory = ROOT / "build/linux/arm64/release"
+        env = dict(os.environ, PKG_CONFIG_SYSROOT_DIR=str(sysroot), PKG_CONFIG_PATH="",
+                   PKG_CONFIG_LIBDIR=f'{lib}/pkgconfig:{sysroot}/usr/share/pkgconfig')
+        run("cmake", "-S", "linux", "-B", directory, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+            "-DFLUTTER_TARGET_PLATFORM=linux-arm64", f"-DCMAKE_TOOLCHAIN_FILE={toolchain}",
+            f"-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,{lib}",
+            f"-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-rpath-link,{lib}", env=env)
+        run("cmake", "--build", directory, "--target", "install", env=env)
+    else:
+        flutter("build", "linux", *flags)
+        directory = ROOT / "build/linux/x64/release"
+    verify_documents(directory / "bundle/data/flutter_assets")
+    run("bash", ROOT / "tool/ci/package_linux.sh", "arm64" if arm64 else "amd64",
         env={**os.environ, "ASSET_STEM": info["asset_stem"]})
 
 
@@ -96,6 +117,9 @@ def main():
         return
     if command == "package-linux" and len(sys.argv) == 2:
         package_linux()
+        return
+    if sys.argv[1:] == ["package-linux", "--arm64"]:
+        package_linux(arm64=True)
         return
     if len(sys.argv) != 2:
         raise ValueError("Usage: python tool/ci/build.py setup|deps|verify|package <arm64|amd64>|package-linux")
