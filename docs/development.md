@@ -34,6 +34,18 @@ Windows 需要 PowerShell 7。Inno Setup 6 安装在非默认位置时，用环�
 
 产物位于 `build/release/packages/`。每次运行将各阶段秒数和成功状态写入 `build/release/local-<目标>.json`，同目标再次执行会更新记录。计时包含命令内部的下载、编译与校验，受缓存和并发负载影响；不含事先安装工具链、生成测试证书和独立的 Linux 启动检查。后者使用 `bash tool/ci/test_linux_package.sh <压缩包路径>`。
 
+### 本机六包验收
+
+在 `ci/local-packaging` 分支，两份检出保持相同提交，使用相同的新构建号（例如 `--number 3`）分别运行上表的三个目标。Linux 侧再运行启动检查，Android 侧可运行 `python3 -m unittest discover -s tool/ci -p 'test_android_*.py'`。Windows 使用 x64 主机。无需注册 runner 或提供发布凭据。
+
+在一个新的批次目录（例如 `build/release/local.3/`）中，放入本次 `local-android.json`、`local-linux.json`、`local-windows.json`，在其 `packages/` 子目录只放同一版本的三份 APK、Android 签名清单、Windows amd64 安装器与便携 ZIP、Linux amd64 tar.gz。执行：
+
+```sh
+python tool/ci/verify_local.py build/release/local.3
+```
+
+[本地验包脚本](../tool/ci/verify_local.py) 检查计时记录、文件集合、APK 签名清单与摘要、Windows ZIP 完整性、Linux 可执行权限和两份桌面包中的内核摘要。通过后在批次目录写入 `benchmark.json` 和 `*.sha256`。该流程仅用于本地测试，不取代完整发行包及配套源码检查。
+
 ## 桌面嵌入版
 
 Flutter 的 setup 钩子按目标架构生成内核、tsnet 库及 Windows／Linux 的代理助手。输出位于子模块的 `libclash/embedded-<平台>-<架构>/`，由 `current` 指向同次构建。macOS 的 `macos/embed_concord.sh` 按 Xcode 要求的架构合并、签名。Windows 和 Linux 通过 CMake 3.19 或更高版本读取清单并校验内核摘要。Windows x64 需要 MinGW GCC 和 NASM，ARM64 需要支持 aarch64 的 LLVM-MinGW。Linux 需要 GTK、libsecret 的开发文件和 C 编译器。

@@ -19,9 +19,12 @@ launcher="$root/huarunwin"
 }
 
 log="$root/launch.log"
+# Let xvfb-run finish normally so its exit trap can stop the display server.
 GDK_BACKEND=x11 xvfb-run --auto-servernum \
   --server-args='-screen 0 1280x800x24' \
-  "$launcher" >"$log" 2>&1 &
+  bash -eu -s -- "$launcher" "$log" <<'SMOKE'
+log=$2
+"$1" >"$log" 2>&1 &
 pid=$!
 
 cleanup() {
@@ -42,3 +45,4 @@ for _ in {1..20}; do
 done
 
 echo 'Linux package launcher stayed alive for the smoke-test window.'
+SMOKE
