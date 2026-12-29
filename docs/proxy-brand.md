@@ -21,6 +21,8 @@
 
 候选包验证（2026-12-29）：从 [Actions #74](https://github.com/huarunwin/huarunwin/actions/runs/52526078524) 下载 `0.11.0-pre.74`，复测 Windows 安装器占用拦截、退出重试、回环工具与 Android 升级后节点保留，核对源码归档已剔除原预编译工具。详见[候选包升级与代理实测](verification.md#2026-12-29-候选包升级与代理实测)。
 
+发布候选（2026-12-29）：[Actions #75](https://github.com/huarunwin/huarunwin/actions/runs/52541388121) 使用 GitHub 托管 Intel Mac 作为备用构建机。Windows x64、Android 14 x86_64 模拟器从 `pre.74` 保留数据升级至 `pre.75`；Windows 实测版本页、更新检查与日志，Android 确认 VPN 转发、节点保留和退出。在另一个空白模拟器中还原公开工程，使用 APK 内原生库通过两项原生测试。未覆盖真实桌面网络接管、证书共存、Windows ARM64 与 Android ARM 真机。两个 Mac 包的架构及宿主标识核对通过。11 项任务全部成功，[公开预发布](https://github.com/huarunwin/huarunwin/releases/tag/pre) 已切换至 `0.11.0-pre.75`，13 个附件齐全。详见[本次验收](verification.md#2026-12-29-发布候选-pre75)。
+
 ## 数据与系统资源
 
 - WebDAV 新备份写到用户基础路径下的 `HuarunWin/Proxy/backup.zip`，文件名可改。恢复时明确区分新位置与旧 `FlClash/`，后者只允许主动导入；不自动迁移、覆盖或删除。保留原格式及恢复范围确认。
