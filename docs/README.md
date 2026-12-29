@@ -7,6 +7,7 @@
 | [功能与界面](features.md) | 应用目录、公开栏目、响应式布局与交互说明 |
 | [FlClash 适配规范与差异清单](flclash-adaptation.md) | 代理开发必读，包含允许的差异、[上游新功能确认流程](flclash-adaptation.md#上游新功能确认流程)、用户决定和升级验收 |
 | [代理仪表盘实施方案](proxy-dashboard.md) | FlClash Fork 与子模块、Android 与桌面嵌入架构、功能规划与验收进度 |
+| [代理品牌与共存](proxy-brand.md) | 2026-12-29 确认的应用身份、系统资源隔离、兼容策略及实施进度 |
 | [运行与构建](development.md) | Flutter 工具链、本地运行、各平台构建与产物 |
 | [数据与结构](architecture.md) | HTML 解析、缓存、筛选排序、模块职责及下载来源 |
 | [内容来源与静态镜像](content-sources.md) | 来源切换、GH-Proxy 图片与文件加速、HTML 版本资料、缓存隔离与镜像同步 |

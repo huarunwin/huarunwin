@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "third_party/FlClash"
@@ -106,6 +107,28 @@ def verify_embedded_guards(root=None, fork=None):
             raise ValueError(f"CA bundle digest mismatch in {path.relative_to(root)}")
 
 
+def verify_host_brand():
+    # Match the embedded contract, not upstream attribution or protocol identifiers.
+    config = (FORK / "lib/common/embedding.dart").read_text(encoding="utf-8")
+    for key, value in (("hostAppName", "华润赢"), ("hostIdentifier", "HuarunWin"),
+                       ("hostTrayRoot", "assets/brand/tray"), ("hostBackupRoot", "/HuarunWin/Proxy")):
+        if not re.search(rf"^const {key}\s*=\s*'{re.escape(value)}';", config, re.M):
+            raise ValueError(f"Unexpected embedded identity: {key}")
+    android = ROOT / "android/app/src/main"
+    ns = "{http://schemas.android.com/apk/res/android}"
+    app = ET.parse(android / "AndroidManifest.xml").find("application")
+    if (app is None or app.get(ns + "label") != "华润赢"
+            or app.get(ns + "banner") != "@drawable/tv_banner"):
+        raise ValueError("Incorrect Android application identity or TV banner")
+    tile = app.find(f"service[@{ns}name='com.follow.clash.TileService']")
+    if (tile is None or tile.get(ns + "icon") != "@drawable/ic_service"
+            or tile.get(ns + "label") != "华润赢"):
+        raise ValueError("Incorrect Android proxy tile identity")
+    for resource in ("drawable/ic_service.xml", "drawable-xhdpi/tv_banner.png"):
+        if not (android / "res" / resource).is_file():
+            raise ValueError(f"Missing host Android drawable: {resource}")
+
+
 def verify_sources(upstream, fork):
     for name in ("Cargo.lock", "Cargo.toml", "build.rs", "src/lib.rs", "rust-toolchain.toml"):
         if not (JNI / name).is_file():
@@ -117,6 +140,7 @@ def verify_sources(upstream, fork):
         if f"https://github.com/{repo}/tree/{commit}" not in notices:
             raise ValueError(f"Missing or stale revision in offline notice for {repo}")
     verify_embedded_guards()
+    verify_host_brand()
 
 
 def verify_build_inputs(*, allow_archive=False):

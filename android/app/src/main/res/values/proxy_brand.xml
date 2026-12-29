@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">华润赢</string>
+    <string name="service_channel_name">代理服务</string>
+    <color name="shortcut_background">#0071E3</color>
+</resources>

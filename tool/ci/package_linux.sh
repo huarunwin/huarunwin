@@ -40,6 +40,8 @@ fi
 rm -rf "$stage"
 mkdir -p "$output" "$stage"
 cp -a "$bundle/." "$stage/"
+cp linux/win.huarun.huarunwin.desktop "$stage/"
+cp assets/brand/huarun-icon.png "$stage/win.huarun.huarunwin.png"
 
 package="$output/${ASSET_STEM}-linux-$arch.tar.gz"
 rm -f "$package"

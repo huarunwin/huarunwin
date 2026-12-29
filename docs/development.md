@@ -152,6 +152,8 @@ fvm flutter build linux --release
 
 产物位于 `build/linux/x64/release/bundle/`，运行其中的 `huarunwin` 时须保留同级 `lib/` 与 `data/`。CI 使用 `python3 tool/ci/build.py package-linux`，结合该次发布的元数据生成 `build/release/packages/HuarunWin-版本-linux-amd64.tar.gz`。客户端运行依赖和解压步骤见[安装流程](installation.md#linux-运行与安装)。
 
+如需桌面菜单入口，确保桌面会话的 `PATH` 能找到解压目录中的 `huarunwin`。将包内 `win.huarun.huarunwin.desktop` 复制到用户数据目录下的 `applications/`，将同名 PNG 复制到 `icons/hicolor/256x256/apps/`。用户数据目录为 `${XDG_DATA_HOME:-$HOME/.local/share}`。压缩包不会自动写入这些位置。
+
 应用库支持按发行版软件包数据库与桌面启动项匹配本机应用，并提供 AppImage 安装、打开及卸载。Linux 的纠错页尚未接入 WebView，当前 tar.gz 客户端通过下载新版后完整解压更新，具体能力和限制见[功能与界面](features.md)及[客户端自身更新](self-updating.md#平台安装方式)。
 
 自动打包及 runner 配置见[发布与许可](releasing.md)，检查命令和历史验证范围见[验证记录](verification.md)。

@@ -4,12 +4,15 @@ FlClash 0.9.7 — GNU GPL version 3
 https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844
 Copyright the FlClash contributors.
 FlClash app icon design: June2 and Arue.
-Embedded adaptation, 2026-12-28, GPL-3.0-only
-https://github.com/huarunwin/FlClash/tree/36440ce9a3b6f8fd33fc7cfce899b3ff70be7095
+Embedded adaptation, 2026-12-29, GPL-3.0-only
+https://github.com/huarunwin/FlClash/tree/03489ab40ec0b52214b357b6e271c031f5431cb3
 Android, macOS, Windows and Linux embed the FlClash dashboard, tools, storage, subscription management,
 network configuration, usage analysis and backup UI. Changes cover embedded
 startup, routing, preferences and file isolation, Android entry points and
-notifications, package assets and native build hooks. The host owns app updates.
+notifications, package assets and native build hooks. The 2026-12-29 adaptation
+adds host branding, localized messages, backup and certificate isolation,
+system proxy ownership checks, host tray resources, document root labels,
+startup errors and status previews. The host owns app updates.
 The embedded dashboard opens without the standalone disclaimer or its
 retyping prompt. Compact regular mode adds profile and tool shortcuts beside Edit.
 Proxy-first mode keeps the original dashboard actions (2026-12-27).

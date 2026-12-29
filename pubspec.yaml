@@ -46,6 +46,12 @@ flutter:
     - assets/updater/windows.ps1
     - assets/updater/linux.sh
     - assets/brand/huarun-icon.png
+    - path: assets/brand/tray/windows/
+      platforms: [ windows ]
+    - path: assets/brand/tray/unix/
+      platforms: [ linux, macos ]
+    - path: assets/brand/tray/macos/
+      platforms: [ macos ]
     - assets/proxy/ca-certificates.crt
     - third_party/FlClash/pubspec.yaml
     - assets/licenses/flclash.txt

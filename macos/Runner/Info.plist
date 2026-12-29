@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>华润赢在按需连接时需要读取当前 Wi-Fi 名称，以匹配您设置的网络规则。</string>
 	<key>CFBundleDisplayName</key>
 	<string>华润赢</string>
 	<key>CFBundleDevelopmentRegion</key>

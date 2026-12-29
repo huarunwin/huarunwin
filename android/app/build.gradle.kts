@@ -58,6 +58,43 @@ tasks.register("verifyReleaseSigning") {
 }
 
 val flClashApp = rootProject.file("../third_party/FlClash/android/app")
+abstract class PrepareProxyAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val target = output.dir("mitm_ca").get().asFile
+        target.deleteRecursively()
+        target.mkdirs()
+        // Preserve Unix line endings for Android shell scripts even on Windows.
+        source.get().asFile.listFiles()!!.filter { it.isFile }.forEach { file ->
+            val content = file.readText().replace("\r\n", "\n")
+            val result = when (file.name) {
+                "module.prop", "root.sh" -> content
+                    .replace("id=flclash_mitm_ca", "id=huarunwin_proxy_ca")
+                    .replace("name=FlClash MITM CA", "name=华润赢代理证书")
+                    .replace(Regex("(?m)^description=.*"), "description=华润赢代理证书")
+                else -> content
+            }
+            target.resolve(file.name).writeText(result)
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val prepare = tasks.register<PrepareProxyAssets>(
+        "prepare${variant.name.replaceFirstChar { it.uppercase() }}ProxyAssets",
+    ) {
+        source.set(flClashApp.resolve("src/main/assets/mitm_ca"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(prepare, PrepareProxyAssets::output)
+}
+
 val proxyLibraries = rootProject.file("../build/proxy/jniLibs")
 val proxyTargets = mapOf(
     "android-arm" to "armeabi-v7a",

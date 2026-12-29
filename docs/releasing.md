@@ -192,3 +192,5 @@ macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名或 Apple 公
 Android 改包名直接依赖 [ARSCLib 1.4.0](https://github.com/REAndroid/ARSCLib)，采用 Apache-2.0，完整许可与版权声明随 `assets/licenses/arsclib.txt` 分发，并注册到应用许可页。APKEditor 与 Apktool 作为实现思路参考，不嵌入其命令行工具；AppManager 仅作为重签／密钥设计参考，不复制其 GPL-3.0-or-later 源码。
 
 应用图标与侧栏标记采用网站蓝底白色 H Logo，原始 SVG 从网站的 `public/brand/huayun-icon.svg` 原样保存到 `assets/brand/huarun-icon.svg`。在 macOS 项目根目录运行 `swift tool/create_icons.swift`，可生成 macOS／iOS／Android／Windows 图标及侧栏 PNG，无需联网或访问网站源码。macOS 保留系统图标留白，iOS 使用不透明蓝底并由系统裁切圆角。
+
+代理状态图标单独维护。使用 Pillow（本次 13.0.0）运行 `python3 tool/proxy_icons.py` 生成 Windows、Linux 和 macOS 托盘资源，附加可用于分发的中文字体文件路径可同时生成 Android TV 横幅。Android 通知与快捷设置使用宿主的单色 `ic_service.xml`。打包时逐项核对桌面托盘资源，Android 核对代理证书模块资源、应用及通知渠道名称和图标项。见[代理品牌与共存](proxy-brand.md)。

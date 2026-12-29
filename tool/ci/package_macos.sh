@@ -17,6 +17,9 @@ app="build/macos/Build/Products/Release/$app_name.app"
 output="$PWD/build/release/packages"
 mkdir -p "$output"
 executable_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+[[ -n "$(/usr/libexec/PlistBuddy -c 'Print :NSLocationWhenInUseUsageDescription' "$app/Contents/Info.plist")" ]] || {
+  echo "Missing Wi-Fi location usage description" >&2; exit 1
+}
 executable="$app/Contents/MacOS/$executable_name"
 helper="$app/Contents/Helpers/HuarunInstaller"
 for binary in "$executable" "$helper" "$app/Contents/MacOS/FlClashCore" "$app/Contents/MacOS/libconcord_tsnet.dylib"; do

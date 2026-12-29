@@ -33,6 +33,8 @@
 
 ## 宿主适配决定
 
+2026-12-29 确认并实施[代理品牌与共存方案](proxy-brand.md)。适配提交 [03489ab4](https://github.com/huarunwin/FlClash/commit/03489ab40ec0b52214b357b6e271c031f5431cb3) 只调整嵌入身份与系统资源归属，不更新上游基准。新 WebDAV 目录与原版隔离，旧目录仅手动导入；系统代理退出前检查归属。桌面构建向 Concord 传递宿主产品名，不改内核源码。宿主另提供托盘和 Android 资源。补齐文件选择器根目录显示名、初始化错误及开发者模式更新预览的嵌入身份；修正测试夹具的跨平台路径与仪表盘动画等待。
+
 ### 桌面与宽屏
 
 2026-12-27 补充，2026-12-28 推进至适配提交 `36440ce9`。沿用同一上游基准，未更新 Concord 或 Prism UI。用户确认桌面接入和宽屏两组导航。宽屏常规模式和翻墙优先都直接展示原生可用页签，工具由设置承接，仪表盘只保留原版操作。窄屏继续沿用下文的两种模式。下表中 Android VPN、最近任务和最小化约定只适用于 Android。
@@ -123,9 +125,9 @@
 | Android 入口 · `Components.kt`、`NotificationModule.kt`、`LinkPlugin.kt` | 开放 `FlClashApplication` 和 `MainActivity` 供宿主继承，通知回到宿主代理页，快捷操作定位宿主组件，代理插件只处理支持的三种 `install-config` 链接 | 核对冷启动、通知、快捷开关、开机恢复、链接导入与宿主 APK 接收 |
 | 构建与资源 · `android/core/build.gradle.kts`、`plugins/`、`lib/common/embedding.dart` | 子模块改用 HTTPS 地址，快捷操作图标和颜色资源移至 Android 共用模块。宿主负责内核构建接入，调整字体、图标、着色器和地理数据的资源路径。嵌入版原生钩子跳过 iOS，桌面构建用 `plugins/setup/setup_hooks/lib/src/embedded.dart` 校验宿主证书包摘要，在独立工作目录准备含该证书包的 Concord 副本，保留原始子模块 | 核对内核版本、构建特性、原生库、资源及许可。保留 Fork 独立构建能力 |
 
-[查看本次 Fork 全部文件差异](https://github.com/huarunwin/FlClash/compare/3bd22c49e67c1ae805a6278d102bd317435ad844...36440ce9a3b6f8fd33fc7cfce899b3ff70be7095)，包括嵌入与工具入口的测试改动。
+[查看本次 Fork 全部文件差异](https://github.com/huarunwin/FlClash/compare/3bd22c49e67c1ae805a6278d102bd317435ad844...03489ab40ec0b52214b357b6e271c031f5431cb3)，包括嵌入与工具入口的测试改动。
 
-本次保留 Concord 和 Prism UI 子模块指针、配置字段和存储格式、`recipe`、数据库结构、统计页面、WebDAV 业务和备份恢复页面。主题状态与系统退出动作适配嵌入模式。`lib/core/lib.dart` 增加可再次连接的停止入口，`lib/database/database.dart` 和 `lib/database/usage.dart` 仅增加退出后的句柄重置。运行结果还受启动、网络、存储和平台接入影响，实测范围见[分项进度与剩余差异](proxy-dashboard.md#分项进度与剩余差异)。真机测试包为避免端口冲突临时调整的端口和 VPN 开关仅属于该安装实例，不改变产品默认值。
+本次保留 Concord 和 Prism UI 子模块指针、配置字段和存储格式、`recipe`、数据库结构、统计页面、WebDAV 传输与备份格式（2026-12-29 起嵌入目录和恢复入口见上文）。主题状态与系统退出动作适配嵌入模式。`lib/core/lib.dart` 增加可再次连接的停止入口，`lib/database/database.dart` 和 `lib/database/usage.dart` 仅增加退出后的句柄重置。运行结果还受启动、网络、存储和平台接入影响，实测范围见[分项进度与剩余差异](proxy-dashboard.md#分项进度与剩余差异)。真机测试包为避免端口冲突临时调整的端口和 VPN 开关仅属于该安装实例，不改变产品默认值。
 
 ## 升级与验收
 

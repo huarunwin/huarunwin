@@ -24,6 +24,7 @@
     <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS"/>
     <application
         android:label="华润赢"
+        android:banner="@drawable/tv_banner"
         android:name=".ProxyApplication"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -115,7 +116,7 @@
         <service
             android:name="com.follow.clash.TileService"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_service"
             android:label="华润赢"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

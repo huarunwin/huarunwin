@@ -13,6 +13,19 @@ OUTPUT = ROOT / "build/release/packages"
 OFFLINE_DOCUMENTS = ("LICENSE", "assets/licenses/flclash.txt", "assets/licenses/concord.txt", "docs/privacy.md")
 
 
+def verify_tray(assets, platform):
+    groups = ("macos", "unix") if platform == "macos" else (platform,)
+    for group in groups:
+        for state in ((1, 4) if group == "macos" else (1, 2, 3, 4)):
+            for scale in ((1,) if group == "windows" else range(1, 5)):
+                folder = Path("assets/brand/tray") / group
+                if scale != 1:
+                    folder /= f"{scale}.0x"
+                name = folder / f"status_{state}.{'ico' if group == 'windows' else 'png'}"
+                if not (ROOT / name).stat().st_size or (Path(assets) / name).read_bytes() != (ROOT / name).read_bytes():
+                    raise ValueError(f"Missing or stale proxy status icon: {name}")
+
+
 def verify_documents(assets):
     for name in OFFLINE_DOCUMENTS:
         if (Path(assets) / name).read_bytes() != (ROOT / name).read_bytes():
@@ -68,6 +81,8 @@ def package(architecture):
     flutter("build", "macos", *flags)
     verify_documents(ROOT / "build/macos/Build/Products/Release/华润赢.app/Contents/Frameworks/"
                      "App.framework/Resources/flutter_assets")
+    verify_tray(ROOT / "build/macos/Build/Products/Release/华润赢.app/Contents/Frameworks/"
+                "App.framework/Resources/flutter_assets", "macos")
     run("bash", ROOT / "tool/ci/package_macos.sh",
         env={**os.environ, "ASSET_STEM": info["asset_stem"] + f"-macos-{architecture}",
              "MACOS_ARCH": architecture})
@@ -102,6 +117,7 @@ def package_linux(arm64=False):
         flutter("build", "linux", *flags)
         directory = ROOT / "build/linux/x64/release"
     verify_documents(directory / "bundle/data/flutter_assets")
+    verify_tray(directory / "bundle/data/flutter_assets", "unix")
     run("bash", ROOT / "tool/ci/package_linux.sh", "arm64" if arm64 else "amd64",
         env={**os.environ, "ASSET_STEM": info["asset_stem"]})
 
@@ -111,6 +127,7 @@ def main():
     command = sys.argv[1] if len(sys.argv) >= 2 else ""
     if command == "verify-documents" and len(sys.argv) == 3:
         verify_documents(sys.argv[2])
+        verify_tray(sys.argv[2], "windows")
         return
     if command == "package" and len(sys.argv) == 3:
         package(sys.argv[2])

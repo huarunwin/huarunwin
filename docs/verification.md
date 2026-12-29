@@ -1,5 +1,21 @@
 # 验证记录
 
+## 2026-12-29 代理品牌发布验证
+
+[适配提交 03489ab4](https://github.com/huarunwin/FlClash/commit/03489ab40ec0b52214b357b6e271c031f5431cb3) 补齐文件入口与文案，快捷操作使用宿主蓝。Windows 上按 UTF-8 运行 56 项发布脚本测试通过。Fork 首轮 161 项通过、6 项失败，其中 Linux 信任库测试夹具在 Windows 上误拆盘符，仪表盘测试等待持续动画超时。改用相对目录和平台路径拼接，布局完成后检查原有导航断言；Windows 复跑 167 项全部通过。Linux 在导航测试修正后、Windows 夹具修正前也通过同组 167 项。测试覆盖嵌入入口、偏好、WebDAV、证书、托盘与实时状态，按测试范围约定跳过重复构建 Concord，没有操作真实证书或代理设置。
+
+## 2026-12-29 代理品牌与共存
+
+[方案与进度](proxy-brand.md) · [适配提交 5670df59](https://github.com/huarunwin/FlClash/commit/5670df5923e5c6d0c872bf530f6cce274633929a)。主仓 `tool/ci/check_flclash.py` 已核对适配提交、许可、内核版本、嵌入约束、宿主身份和 Android 系统入口。主仓与 Fork 的 Flutter 静态分析、Windows 原生插件 `cargo check --locked --offline` 通过。
+
+本地构建使用 `0.11.0-local.73`，与已发布的 `0.11.0-pre.72` 分开记录。未运行测试套件，未覆盖安装、写入真实 WebDAV、修改系统代理或安装证书。
+
+- Android：复用未改动的现有三种 ABI 内核库，在隔离工作区使用一次性签名打出 arm64-v8a、armeabi-v7a、x86_64 APK。成功分包及核对用时 416.64 秒，不含首次失败重试和内核编译。首次构建发现 Android Gradle 插件拒绝直接传入任务作为资源目录，改用 Variant API 后通过。已核对应用身份、版本、ABI、签名、应用和服务渠道名称、通知矢量图、电视横幅及证书模块资源。三个包内横幅均为 320 × 180，与源图像素相同。未安装到设备。
+- Windows x64：生成安装器 EXE、便携 ZIP，用时 1078.83 秒，其中 Flutter 及原生编译 1030.1 秒，Inno Setup 41.125 秒。本轮重新编译 Concord，不与命中缓存的历史数据直接比较。主程序描述为「华润赢」。ZIP 中内核摘要与清单一致，原生插件包含嵌入版 PAC 路径，应用快照包含宿主托盘目录、新 WebDAV 目录和证书导出名；四个宿主托盘图标与源文件逐字节一致。未启动新版。
+- Linux amd64：首轮 tar.gz 耗时 885.54 秒，同版本复跑 22.79 秒。两次均提示 `File modified during build. Build must be rerun.`，打包均成功；比较两个压缩包内 341 个普通文件，路径、权限与 SHA-256 一致。核对了 16 张托盘 PNG、桌面入口和对应图标、内核摘要、原生插件 PAC 路径。未在图形会话启动。本次未重新定位 Flutter 提示的原因。
+- 语言：核对中、英、日、韩、法、西、俄每种新增 23 个资源键。新增文案中仅 Windows 拦截提示保留实际文件名 `FlClashCore.exe`。客户端来源风险提示在中、英文中使用宿主名，其余语言直接说明 TUN 地址的影响。未逐语言操作界面。
+- 图标：Windows 四个 ICO 各含 16、20、24、32、40、48、64、128、256 像素九档。Linux 与 macOS 共用 16 张彩色 PNG，macOS 另含 8 张透明黑色模板，四档尺寸为 18、36、54、72 像素。已解析 Mac 的 Info.plist 和两套 entitlements，未在 Xcode 编译、签名或验收定位授权。
+
 ## 2026-12-29 本机分支扩展至九包
 
 在 `ci/local-packaging` 分支保留下方六包批次，用相同版本 `0.11.0-local.3` 追加三个交叉编译包。Windows ARM64 属于现有发行目标，Linux ARM64 仅在本机试验。未改正式清单、Hub 或 Actions 矩阵。

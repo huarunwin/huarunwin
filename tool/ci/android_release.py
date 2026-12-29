@@ -177,6 +177,33 @@ def verify_apk(apk: Path, version: str, build_number: int,
             "sha256": hashlib.sha256(apk.read_bytes()).hexdigest()}
 
 
+def verify_proxy_brand(apk: Path) -> None:
+    with zipfile.ZipFile(apk) as archive:
+        files = ("inject.sh", "module.prop", "post-fs-data.sh", "root.sh", "service.sh",
+                 "update-binary", "updater-script")
+        for name in files:
+            path = "assets/mitm_ca/" + name
+            if archive.namelist().count(path) != 1 or not archive.getinfo(path).file_size:
+                raise ValueError(f"Missing or duplicate Android proxy resource: {name}")
+            data = archive.read(path)
+            if b"\r" in data:
+                raise ValueError(f"Android proxy scripts must use LF: {name}")
+            if name in ("module.prop", "root.sh"):
+                lines = data.decode().splitlines()
+                if [s for s in lines if s.startswith("id=")] != ["id=huarunwin_proxy_ca"]:
+                    raise ValueError(f"Wrong Android proxy module identity: {name}")
+                if name == "module.prop" and "name=华润赢代理证书" not in lines:
+                    raise ValueError("Wrong Android proxy module name")
+    table = subprocess.check_output([str(sdk_tool("aapt2")), "dump", "resources", str(apk)],
+                                    encoding="utf-8")
+    for key, value in (("app_name", "华润赢"), ("service_channel_name", "代理服务")):
+        if not re.search(rf'string/{key}\s+\(\) "{value}"', table):
+            raise ValueError(f"Wrong Android proxy label: {key}")
+    for key in ("ic_service", "tv_banner"):
+        if f"drawable/{key}" not in table:
+            raise ValueError(f"Missing Android proxy drawable: {key}")
+
+
 def package() -> None:
     missing = [name for name in SECRETS if not os.environ.get(name)]
     if missing:
@@ -214,6 +241,7 @@ def package() -> None:
                 record = verify_apk(source, info["app_version"], int(info["build_number"]), expected, abi,
                                     channel=info["update_channel"])
                 verify_release_libraries(source, abi)
+                verify_proxy_brand(source)
                 target = output / f'{info["asset_stem"]}-android-{abi}.apk'
                 shutil.copyfile(source, target)
                 record["file"] = target.name
