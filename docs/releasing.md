@@ -6,7 +6,7 @@
 
 ## GitHub Actions 自动打包
 
-工作流为 [release.yml](../.github/workflows/release.yml)，配置打包 Android、Linux、macOS 和 Windows。标准托管 runner 负责检查、PR、桌面构建及发布。受保护的 Android 构建可使用[专用自托管 runner](#android-自托管-runner)。
+工作流为 [release.yml](../.github/workflows/release.yml)，配置打包 Android、Linux、macOS 和 Windows。检查、PR、Mac、Linux 启动验证及发布使用 GitHub 托管机。受保护的 Android、Linux 和 Windows 打包可使用[专用自托管 runner](#专用自托管-runner)。
 
 - 推送到 `dev`：成功后移动固定 `pre` tag，覆盖同一个预发布 Release 的说明及安装包，不占用正式版的 Latest 标记。发布前核对 dev 的最新提交，已过时的任务不覆盖 Release。
 - 推送正式 tag：仅接受 `vX.Y.Z`，例如 `v0.1.0`、`v1.2.3`。三段数字不得有前导零，不接受缺少 `v`、额外版本段、`-rc.1` 或 `+构建号` 等格式。工作流按三段数字 tag 筛选，在安装工具链前核对格式及公开 Hub `api/updates.json` 的 `release.releases` 中对应的唯一、非空日志。Hub 缺少版本、日志无效或读取失败均停止构建。`pre` 是 dev 自动维护的唯一例外，不触发新构建；dev／PR 不要求 Hub 预备日志，测试包统一由 dev 发布。
@@ -15,13 +15,13 @@
 - 产物为 Android `armeabi-v7a`、`arm64-v8a`、`x86_64` 三份 APK，Linux `amd64` 一份 tar.gz，macOS 的 Apple Silicon `arm64`、Intel `amd64` 两份 DMG，Windows `amd64`／`arm64` 各一份安装版 EXE 和便携 ZIP，以及 Android 签名清单、代理依赖源码归档和 SHA-256 校验文件。校验文件覆盖上述全部附件，不另行上传日志 JSON。Linux 包是 Flutter 的可移植 Release bundle，解压后运行 `huarunwin`，依赖 Ubuntu 等发行版提供 GTK 3 运行库。macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名和 Apple 公证；Windows 尚未配置 Authenticode 签名。各平台实际构建和安装验收状态见[验证记录](verification.md)。
 - Flutter 版本固定读取 `.fvmrc`。预发布名称为 `基础版本-pre.运行序号`，Android `versionName`、Windows 文本版本资源及 Dart 中的版本保留完整预发布标识，Mac 原生版本和 Windows 数字版本字段保持数字格式。内部构建号使用 Actions 的运行序号；Flutter 3.50.3 的 Android 分架构 APK 在该值上分别增加 1000／2000／4000，流水线验证实际版本码，升级 Flutter 时须同时复核此规则。
 
-检查与托管的 Android 构建使用 `macos-15`，Linux 构建、Linux 包烟雾测试与发布任务使用 `ubuntu-24.04`，Mac 构建矩阵分别使用 `macos-15`（Apple Silicon）和 `macos-15-intel`（Intel）。GitHub 镜像提供 Xcode、Python 3、CocoaPods、Homebrew 和 Android SDK；Android 任务另固定 Temurin JDK 17。工作流先校验更新日志，再使用固定提交的 `subosito/flutter-action`，通过 `flutter-version-file: .fvmrc` 安装指定 Flutter SDK；构建脚本核对实际 SDK 版本与 `.fvmrc` 一致后，直接调用 Action 配置的 `flutter`／`dart`。本机继续使用 FVM。dev／PR 启用 SDK 与依赖缓存，正式 tag 从干净 SDK 安装开始。Android 编译 Debug 应用及 instrumentation APK，确保 Kotlin、Manifest 和原生测试源码进入编译；此步骤不启动设备或运行 instrumentation 测试。Linux 在 Ubuntu amd64 上编译并校验可运行的 Release bundle，打包成 tar.gz；后续 Ubuntu job 下载该 tar.gz，在 Xvfb 中启动解压后的 `huarunwin`，通过后发布任务才会继续。Mac 两个架构和检查任务可同时启动，各自校验版本后独立构建。打包前核对主程序与安装助手均仅包含目标架构，并验证应用签名；DMG 中提供应用和 Applications 快捷入口，不再生成 Universal 包或 ZIP。发布任务等待检查、Android、Linux、Linux 包烟雾测试、两个 Mac 和两个 Windows 构建全部成功后，合并同次运行的构建附件、生成 SHA-256 并上传 Release。
+检查使用 `macos-15`，托管的 Android 和 Linux 构建、Linux 包烟雾测试与发布任务使用 `ubuntu-24.04`，Mac 构建矩阵分别使用 `macos-15`（Apple Silicon）和 `macos-15-intel`（Intel）。GitHub 镜像提供 Xcode、Python 3、CocoaPods、Homebrew 和 Android SDK；Android 任务另固定 Temurin JDK 17。工作流先校验更新日志，再使用固定提交的 `subosito/flutter-action`，通过 `flutter-version-file: .fvmrc` 安装指定 Flutter SDK；构建脚本核对实际 SDK 版本与 `.fvmrc` 一致后，直接调用 Action 配置的 `flutter`／`dart`。本机继续使用 FVM。dev／PR 启用 SDK 与依赖缓存，正式 tag 从干净 SDK 安装开始。Android 编译 Debug 应用及 instrumentation APK，确保 Kotlin、Manifest 和原生测试源码进入编译；此步骤不启动设备或运行 instrumentation 测试。Linux 在 Ubuntu amd64 上编译并校验可运行的 Release bundle，打包成 tar.gz；后续 Ubuntu job 下载该 tar.gz，在 Xvfb 中启动解压后的 `huarunwin`，通过后发布任务才会继续。Mac 两个架构和检查任务可同时启动，各自校验版本后独立构建。打包前核对主程序与安装助手均仅包含目标架构，并验证应用签名；DMG 中提供应用和 Applications 快捷入口，不再生成 Universal 包或 ZIP。发布任务等待检查、Android、Linux、Linux 包烟雾测试、两个 Mac 和两个 Windows 构建全部成功后，合并同次运行的构建附件、生成 SHA-256 并上传 Release。
 
 2026-12-27 起，检查和桌面打包任务使用固定提交的 `actions/setup-go` 预装 Go 1.27.3，与 Concord 的 tsnet 构建要求一致。Windows 的[原生工具准备脚本](../tool/ci/setup_windows_core.ps1)参照 [FlClash 固定版本工作流](https://github.com/huarunwin/FlClash/blob/0e55bcd24ecb4d084a5810789e67f5450cc9a30b/.github/workflows/build.yaml)（GPL-3.0-only）配置工具链。x64 使用 GCC 和 NASM，ARM64 校验并解压 [LLVM-MinGW 20261104](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104) 供 cgo 编译使用，bindgen 使用系统 LLVM。仅将嵌入的 Concord 的 Cargo 产物放入 runner 临时目录的 `core` 下，避免 BoringSSL 的 CMake 工程路径过长。工具链本身不随安装包分发。
 
 桌面打包自 2026-12-27 起纳入嵌入版 Concord、平台动态库和适用的助手。Windows 和 Linux 通过构建清单校验内核，Windows 安装版和便携包均需保留同一份清单。Windows 随固定版本 FlClash 保留 `windows/EnableLoopback.exe` 原件，独立校验 SHA-256。该 .NET 工具的再分发许可仍待正式发布前核实。代理助手的 Cargo 依赖纳入对应源码归档。
 
-Windows 参照 [FlClash 的构建矩阵](https://github.com/chen08209/FlClash/blob/main/.github/workflows/build.yaml)，分别使用 `windows-2022`（x64）与 `windows-11-arm`（ARM64），独立实现打包脚本，不复用代理服务或强制结束进程的安装逻辑。两种架构均通过 Flutter Action 读取 `.fvmrc`。x64 使用 `stable` 安装通道；若托管镜像[缺少 unzip](https://github.com/subosito/flutter-action/issues/408)，仅在该任务的临时目录提供兼容命令，使用 Windows 自带的 `tar.exe` 解压固定 Action 请求的 SDK ZIP，不在线安装额外工具。ARM64 因 stable 缺少原生主机 SDK 压缩包，参照 FlClash 使用 `master` 安装通道克隆 Flutter 后检出 `.fvmrc` 指定的精确 tag，由该 SDK 获取原生 ARM64 Dart；不跟随 master 最新提交。CI 不再下载 FVM 或维护其架构、入口与摘要配置。Windows Python 开启 UTF-8 模式以保存中文日志。PR 编译两种架构的 Debug 应用，dev／tag 构建 release 模式的完整运行目录。
+Windows 托管回退参照 [FlClash 的构建矩阵](https://github.com/chen08209/FlClash/blob/main/.github/workflows/build.yaml)，分别使用 `windows-2022`（x64）与 `windows-11-arm`（ARM64），独立实现打包脚本，不复用代理服务或强制结束进程的安装逻辑。两种架构均通过 Flutter Action 读取 `.fvmrc`。x64 使用 `stable` 安装通道；若托管镜像[缺少 unzip](https://github.com/subosito/flutter-action/issues/408)，仅在该任务的临时目录提供兼容命令，使用 Windows 自带的 `tar.exe` 解压固定 Action 请求的 SDK ZIP，不在线安装额外工具。ARM64 因 stable 缺少原生主机 SDK 压缩包，参照 FlClash 使用 `master` 安装通道克隆 Flutter 后检出 `.fvmrc` 指定的精确 tag，由该 SDK 获取原生 ARM64 Dart；不跟随 master 最新提交。CI 不再下载 FVM 或维护其架构、入口与摘要配置。Windows Python 开启 UTF-8 模式以保存中文日志。PR 编译两种架构的 Debug 应用，dev／tag 构建 release 模式的完整运行目录。
 
 [package_windows.ps1](../tool/ci/package_windows.ps1) 从 Visual C++ Redist 的有效数字版本目录中按版本降序查找对应架构的运行库，跳过 `v143` 等工具集目录名；打包时排除 CMake 已复制到 Flutter 产物中的同名运行库，只从选定的 Redist 目录收集匹配目标架构的版本，再用 dumpbin 核对运行目录中各 EXE／DLL 引用的 Visual C++ DLL 均已随包提供，核对实际 PE 架构、应用身份和完整文本版本。便携 ZIP 包含主程序、插件 DLL、运行库及 Flutter data；[windows_setup.iss](../tool/ci/windows_setup.iss) 使用 Inno Setup 6 包装相同目录，默认安装到当前用户的应用目录，展示项目许可并提供开始菜单入口及可选桌面快捷方式。安装器使用稳定的应用 ID，覆盖安装沿系统确认和 Restart Manager 关闭应用流程，不调用 `taskkill`；卸载程序不删除客户端用户数据。WebView2 Runtime 缺失时仍由客户端引导打开微软官方渠道，不在打包或安装中静默下载。安装器资源中的厂商、产品名、完整版本和安装器标记须通过验证后才能上传。
 
@@ -63,33 +63,41 @@ Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName
 - Android 托管内核任务复用 Cargo 与 Go 下载缓存；Debug 和签名任务按任务 ID、系统、架构和依赖文件分别保存 Gradle 分发包、模块依赖、Cargo 注册表与 Flutter 原生插件编译目录。签名配置、密钥和最终安装包不放入缓存。
 - 仍需运行构建和成品检查。缓存未命中、过期或淘汰时重新构建，远程恢复与回传也占用时间。现有的 Flutter SDK 和 Pub 缓存独立管理。
 
-### Android 自托管 runner
+### 专用自托管 runner
 
-公开仓库仅允许 `android-core` 与 `android` 调度到专用 Intel Mac。启用前确认已安装的启动钩子允许这两个任务 ID。PR 始终使用 GitHub 托管的 `macos-15`，不运行签名任务。
+2026-12-29 起使用仓库变量 `PACKAGING_RUNNER=self-hosted`。仅本仓库受保护的 `dev`、正式版本标签 push 或手动运行可用。主分支不触发构建。自托管机器按操作系统分别注册，每个实例只执行一个任务：
+
+| 专用标签及默认标签 | 任务 | 产物 | 托管回退 |
+| --- | --- | --- | --- |
+| `huarunwin-linux`、`self-hosted,Linux,X64` | `android-core`、`android`、`linux` | 内核及配套源码、三个分架构签名 APK、Linux amd64 tar.gz | Ubuntu 24.04 |
+| `huarunwin-windows`、`self-hosted,Windows,X64` | `windows` 两种架构 | x64 原生编译和 ARM64 交叉编译，各一份安装器和 ZIP | windows-2022、windows-11-arm 原生构建 |
+
+PR 全程托管且没有签名任务。检查、Android Debug 和 instrumentation、两份 DMG、Linux 启动验收及写入 Release 始终托管。Linux ARM64 尚未纳入正式清单。发布任务在调用写入 API 前检查完整文件集合、Android 渠道、包名、版本码、签名清单和摘要。
 
 1. `android-core` 一次准备三种 ABI 的 Concord、tsnet 和 JNI，非 PR 另行打包对应源码。九个库以 `android-cores` 中间附件传递，保留两天，不进入 Release。
 2. `android-check` 在托管机上编译 Debug 和 instrumentation APK；非 PR 的 `android` 同时编译、签名并校验分架构 APK。两个任务各自检出源码，使用上游任务输出的 SHA-256 核对同次运行的 tar，再解压到 `build/proxy/jniLibs`。仅签名步骤接收渠道密钥。
 3. 托管打包验证与正式发布均等待两条路径成功。分开调度会额外消耗检出、环境准备和附件传输时间，实际收益取决于队列和缓存。
 
-1. 先在仓库启用全部外部贡献者的 fork PR 工作流审批。限制 `dev` 和 `v*.*.*` 的创建、更新与删除，仅授权可信管理员。审核工作流、构建脚本、依赖及子模块后才能合并或打 tag。审批时拒绝将 PR 指向自托管机器的工作流。固定的 `pre` 标签仍由发布任务维护。
-2. 准备独立工作目录和工具缓存，使用非管理员权限，限制访问个人文件、其他项目、凭据及内网。准备 Xcode、Python 3、Git、JDK、Android SDK 命令行工具和 rustup，配置 `ANDROID_HOME`、`JAVA_HOME` 及 PATH。CI 按工作流中的固定版本准备 Rust、Go、NDK、CMake、Temurin 17 和 Flutter。签名密钥仍来自仓库 Secrets，不依赖机器上的签名配置。
-3. 将已审核的 [任务检查脚本](../tool/ci/guard_android_runner.sh) 安装到检出目录和 runner 程序目录之外，禁止任务改写。将服务环境变量 `ACTIONS_RUNNER_HOOK_JOB_STARTED` 指向该副本，重启服务。钩子核对仓库、任务、触发事件、受保护引用、正式版本格式、工作流路径及提交。修改脚本后须独立更新已安装副本，不能从待构建分支自动同步。
-4. 仅给本项目此 runner 添加 `huarunwin-android` 标签，保留 `self-hosted`、`macOS`、`X64` 默认标签。在仓库 Actions Variables 设置 `ANDROID_RUNNER=self-hosted`。仅本仓库受保护的 `dev` 或正式版本标签的 push 和手动运行使用此路径。未配置变量或引用未受保护时，Android 任务使用 `macos-15`。
-5. 离线时已指定自托管的任务会排队。需要临时切回时，取消仍在等待的运行，通过 Run workflow 选择原引用并勾选 `hosted_android`。长期停用时删除 `ANDROID_RUNNER` 变量并停用该专用服务。已排队的作业不会自动改派。
+启用步骤：
+
+1. 限制 `dev` 和 `v*.*.*` 的创建、更新和删除，启用外部贡献者工作流审批。使用本仓库独立的非管理员 Windows 服务账户和独立的非 root Linux 用户。WSL 部署时隔离 Windows 挂载和个人目录，配置重启或登录后启动并核实在线状态。
+2. 两端预装 Go 1.27.3、Rust 1.99.0 和 1.100.0、Python、Git、Bash、jq 及平台工具链。Linux 使用 Ubuntu 24.04，预装 GTK 等开发依赖、JDK 17、工作流列出的 Android SDK、NDK 及三个 Rust 目标。Windows 使用 PowerShell 7、Git Bash、Inno Setup、MinGW、LLVM、NASM 和[交叉工具链](development.md#本机桌面-arm64-交叉打包)。设置 `HUARUNWIN_ARM64_ENV` 为受保护的 PowerShell 脚本，由 ARM64 任务加载，负责设置目标编译器及 Cargo 配置、比对当前 SDK 的 engine.stamp 并将对应引擎放入 SDK 缓存。引擎版本不匹配时停止。CI 使用 Flutter Action 选取 x64 SDK，托管 Windows ARM64 仍使用原生 SDK。
+3. 在每台机器把[启动钩子](../tool/ci/guard_packaging_runner.sh) 安装到检出和 runner 目录之外，仅管理员可改，设置 `ACTIONS_RUNNER_HOOK_JOB_STARTED` 指向该副本。Windows 通过 PowerShell 入口调用 Git Bash 并返回其退出码。钩子独立核对仓库、事件、系统与任务、受保护引用、工作流路径和提交，不从检出自动同步。
+4. 两台机器在线并核对标签后开启仓库变量。临时回退时取消等待的运行，选择原引用手动运行并勾选 `hosted`。长期回退可删除 `PACKAGING_RUNNER`。已排队任务不会自动改派。旧的 `ANDROID_RUNNER` 不参与新工作流。
 
 [GitHub 对公开仓库自托管的安全提示](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners)同样适用。标签只用于调度，审批、受保护引用及[任务启动钩子](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts)都无法保证常驻机器在任务间完全隔离。可信构建会在本机使用签名 Secrets。怀疑工作区或缓存被污染时应先停用 runner，排查并清理后再启用。
 
 以下 Android 内核成品复用策略仅用于本仓库受保护的 `dev` 自托管任务。PR、托管回退和正式 tag 均从源码构建 Android 内核。正式 tag 的 Android Flutter SDK 安装到本次任务的临时目录。
 
 - 自托管的 `dev` 使用 runner 工具目录内按版本和架构区分的 Flutter SDK，继续校验 `.fvmrc`，跳过 GitHub 远程 SDK 和 Pub 缓存的下载与回传。Gradle 启用本地构建缓存，复用满足 Gradle 输入检查的任务输出。
-- [Go 安装脚本](../tool/ci/setup_android_go.sh) 每次核对固定 SHA-256，再将工具链解压到任务临时目录。下载包和按架构保存的内核归档分别存放在 `$RUNNER_TOOL_CACHE/huarunwin-android-dev` 及其 `cores` 子目录中。需要强制重编内核时，在 runner 空闲时移走对应的 ZIP 即可。
+- 预装 Go 固定为 1.27.3。已验证的内核归档位于 `$RUNNER_TOOL_CACHE/huarunwin-android-dev/cores`。桌面 dev 的 Concord 编译目录按平台和架构隔离；正式标签不复用该目录或 dev 内核归档。
 - 内核缓存仅用于可信的本地存储。归档中的摘要可检测损坏，无法防止有写权限的人同时替换库与清单。命中缓存仍重新打包对应源码、编译应用、签名并检查最终 APK。
 
 ### Android 代理内核及对应源码
 
 构建前运行 [FlClash 固定版本检查](../tool/ci/check_flclash.py)，核对[适配规范](flclash-adaptation.md)中的比较链接、子模块和离线许可。Android 包中的 `third_party/FlClash/pubspec.yaml` 须与检出的版本文件逐字节相同，代理从中读取自身版本。
 
-Android 内核和 APK 构建均通过 `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager` 安装固定版本的 SDK 组件。托管镜像预装了命令行工具，但工作流的 PATH 不一定包含该目录。遇到下载超时等安装失败时，[安装脚本](../tool/ci/install_android_sdk.sh) 分别等待 10 秒和 30 秒后重试，第三次失败保留原退出码并停止构建。
+托管的 Android 内核和 APK 构建均通过 `$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager` 安装固定版本的 SDK 组件。托管镜像预装了命令行工具，但工作流的 PATH 不一定包含该目录。遇到下载超时等安装失败时，[安装脚本](../tool/ci/install_android_sdk.sh) 分别等待 10 秒和 30 秒后重试，第三次失败保留原退出码并停止构建。
 
 [内核构建脚本](../tool/build_proxy_android.py) 按架构处理 Concord、Go 模块和 FlClash JNI。需要编译的架构共用宿主编译产物，核对上游归档 SHA-256、锁定版本和构建清单。启用[本地内核缓存](development.md)时，脚本对照构建输入和清单，逐库核对 SHA-256、ELF 架构、类型和 16 KiB 页对齐，未命中或损坏的架构单独重编。Flutter 原生钩子继续编译 Fork 的 Rust 插件。仓库根目录的 [Cargo 配置](../.cargo/config.toml) 为 Android 目标显式传入 `-Wl,-z,max-page-size=16384`，让 `libnative.so` 在链接阶段按 16 KiB 对齐，不依赖构建机的默认页大小。签名后通过 `zipalign -c -P 16 4` 检查 APK 的 ZIP 对齐，再核对包中的 Flutter 引擎、应用、三个内核库、FlClash 原生插件及 SQLite 是否齐全。检查包中所有原生库的 ELF 类型及每个 LOAD 段的对齐。按 [Android 页大小说明](https://developer.android.com/guide/practices/page-sizes)，`arm64-v8a` 和 `x86_64` 的所有库至少按 16 KiB 对齐。`armeabi-v7a` 的 Concord、tsnet 和 JNI 仍要求至少 16 KiB，其余 32 位库至少 4 KiB。检查使用 NDK 的 `llvm-readelf`，包括插件带入的库。核对 Flutter 资源和内核中包含同一份固定根证书包。另核对唯一声明 VPN 动作的服务为 `com.follow.clash.service.VpnService`、绑定权限及非导出设置，并将 GPL、第三方声明和隐私说明逐字节与本次源码对照。
 

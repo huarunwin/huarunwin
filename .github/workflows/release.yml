@@ -3,7 +3,7 @@ run-name: Android / Linux / macOS / Windows · ${{ github.ref_name }} · ${{ git
 
 on:
   push:
-    branches: [dev, ci/hosted-packaging]
+    branches: [dev]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
     # Version tags always build; release.py rejects leading zeroes and missing Hub changelogs.
     # Branch pushes skip documentation-only changes; the reserved pre tag never triggers.
@@ -24,8 +24,8 @@ on:
       - 'docs/privacy.md'
   workflow_dispatch:
     inputs:
-      hosted_android:
-        description: Use a GitHub-hosted Mac for this Android build
+      hosted:
+        description: Build all packages on GitHub-hosted runners
         type: boolean
         default: false
 
@@ -38,16 +38,16 @@ env:
 
 # PR checks cancel older checks for that PR; publication remains serialized.
 concurrency:
-  group: huarunwin-${{ github.ref == 'refs/heads/ci/hosted-packaging' && github.sha || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('release-{0}', github.ref_type == 'tag' && github.ref_name || (github.ref == 'refs/heads/dev' && 'pre' || github.ref)) }}
+  group: huarunwin-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('release-{0}', github.ref_type == 'tag' && github.ref_name || (github.ref == 'refs/heads/dev' && 'pre' || github.ref)) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     if: &build-eligible >-
       (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
-      github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/ci/hosted-packaging' ||
+      github.ref == 'refs/heads/dev' ||
       (github.ref_type == 'tag' && github.ref_name != 'pre')
-    runs-on: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15
     timeout-minutes: 90
     defaults:
       run:
@@ -76,6 +76,7 @@ jobs:
         run: python3 tool/ci/build.py deps
       - &desktop-go
         name: Set up Go for Concord
+        if: runner.environment == 'github-hosted'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.3'
@@ -89,7 +90,7 @@ jobs:
           python3 tool/check_admin_helper.py
 
   macos:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/ci/hosted-packaging' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -98,8 +99,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            # The test branch cross-builds the arm64 slice when hosted ARM Macs are unavailable.
-            os: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'macos-15-intel' || 'macos-15' }}
+            os: macos-15
           - arch: amd64
             os: macos-15-intel
     defaults:
@@ -139,15 +139,14 @@ jobs:
       checksum: ${{ steps.cores.outputs.checksum }}
     if: *build-eligible
     # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
-    runs-on: &android-runner >-
+    runs-on: &local-linux >-
       ${{ fromJSON(
-      github.ref == 'refs/heads/ci/hosted-packaging' && '["ubuntu-24.04"]' ||
-      vars.ANDROID_RUNNER == 'self-hosted' &&
+      vars.PACKAGING_RUNNER == 'self-hosted' &&
       github.repository == 'huarunwin/huarunwin' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted_android)) &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted)) &&
       github.ref_protected &&
       (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
-      '["self-hosted","macOS","X64","huarunwin-android"]' || '["macos-15"]') }}
+      '["self-hosted","Linux","X64","huarunwin-linux"]' || '["ubuntu-24.04"]') }}
     timeout-minutes: 120
     defaults:
       run:
@@ -165,6 +164,13 @@ jobs:
       - name: Enable private development cache
         if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
         run: echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
+      - &local-tools
+        name: Check preinstalled Linux toolchain
+        if: runner.environment == 'self-hosted'
+        run: |
+          test "$(go env GOVERSION)" = go1.27.3
+          rustup run 1.100.0 rustc --version
+          rustup run 1.99.0 rustc --version
       - name: Cache Android core source dependencies on hosted runners
         if: &hosted-dev runner.environment == 'github-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -175,17 +181,17 @@ jobs:
             ~/go/pkg/mod/cache/download
           key: android-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/FlClash/concord/Cargo.lock', 'third_party/FlClash/android/core/jni/Cargo.lock', 'third_party/FlClash/concord/crates/tsnet/go/go.sum', 'tool/build_proxy_android.py') }}
       - name: Set up Go for Android on Linux
-        if: runner.os == 'Linux'
+        if: runner.environment == 'github-hosted'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.3'
           cache: false
       - name: Install Android cross-compilers
+        if: runner.environment == 'github-hosted'
         run: |
           bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1'
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-          if [[ "$RUNNER_OS" == macOS ]]; then bash tool/ci/setup_android_go.sh; fi
       - name: Build and verify Concord and JNI
         run: |
           args=()
@@ -225,7 +231,7 @@ jobs:
   android-check:
     needs: android-core
     name: ${{ github.event_name == 'pull_request' && 'android' || 'Android Debug and instrumentation' }}
-    runs-on: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'ubuntu-24.04' || 'macos-15' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults: &android-defaults
       run:
@@ -254,12 +260,14 @@ jobs:
             .dart_tool/hooks_runner/shared/native/build
           key: android-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('.fvmrc', 'pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'third_party/FlClash/plugins/native/rust/Cargo.lock', 'third_party/FlClash/android/gradle/libs.versions.toml') }}
       - &android-java
+        if: runner.environment == 'github-hosted'
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
         with:
           distribution: temurin
           java-version: '17'
       - &android-sdk
         name: Install Android build tools and plugin platforms
+        if: runner.environment == 'github-hosted'
         run: |
           bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1' \
             'platforms;android-35' 'platforms;android-36' 'platforms;android-37.0' \
@@ -281,7 +289,9 @@ jobs:
       - &android-rust
         name: Install FlClash native toolchain
         run: |
-          rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          fi
           echo 'RUSTUP_TOOLCHAIN=1.99.0' >> "$GITHUB_ENV"
       - &android-download
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -307,7 +317,7 @@ jobs:
     name: Android signed APKs
     needs: android-core
     if: github.event_name != 'pull_request'
-    runs-on: *android-runner
+    runs-on: *local-linux
     timeout-minutes: 90
     defaults: *android-defaults
     env:
@@ -349,11 +359,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          overwrite: true
 
   windows:
     if: *build-eligible
     name: Windows ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ fromJSON(
+      vars.PACKAGING_RUNNER == 'self-hosted' &&
+      github.repository == 'huarunwin/huarunwin' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted)) &&
+      github.ref_protected &&
+      (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
+      '["self-hosted","Windows","X64","huarunwin-windows"]' || format('["{0}"]', matrix.os)) }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -399,20 +417,31 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          channel: ${{ matrix.flutter_channel }}
+          channel: ${{ runner.environment == 'self-hosted' && 'stable' || matrix.flutter_channel }}
           flutter-version-file: .fvmrc
-          cache: ${{ github.ref_type != 'tag' }}
+          cache: ${{ runner.environment == 'github-hosted' && github.ref_type != 'tag' }}
+          cache-path: ${{ github.ref_type == 'tag' && format('{0}/flutter-sdk', runner.temp) || '' }}
       - name: Verify the pinned Flutter SDK
         run: python tool/ci/build.py setup
       - name: Install dependencies
         run: python tool/ci/build.py deps
       - *desktop-go
       - name: Prepare Windows native build tools
+        if: runner.environment == 'github-hosted'
         run: ./tool/ci/setup_windows_core.ps1
+      - name: Check dedicated Windows tools and set short Cargo path
+        if: runner.environment == 'self-hosted'
+        run: |
+          if ((go env GOVERSION) -ne 'go1.27.3') { throw 'Expected Go 1.27.3' }
+          $dir = 'third_party/FlClash/.dart_tool/embedded/.cargo'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $root = if ($env:GITHUB_REF -eq 'refs/heads/dev') { $env:RUNNER_TOOL_CACHE } else { $env:RUNNER_TEMP }
+          $target = Join-Path $root 'core-${{ matrix.arch }}'
+          @('[build]', "target-dir = '$target'") | Set-Content "$dir/config.toml" -Encoding utf8NoBOM
       - &desktop-key
         name: Identify native build inputs
         id: native
-        if: &trusted-dev github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        if: &trusted-dev runner.environment == 'github-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
         shell: bash
         run: |
           fork=$(git rev-parse :third_party/FlClash)
@@ -438,7 +467,9 @@ jobs:
         run: python tool/ci/release.py metadata
       - name: Build and package Windows
         if: github.event_name != 'pull_request'
-        run: ./tool/ci/package_windows.ps1 -Architecture ${{ matrix.arch }}
+        run: |
+          $cross = $env:RUNNER_ENVIRONMENT -eq 'self-hosted' -and '${{ matrix.arch }}' -eq 'arm64'
+          ./tool/ci/package_windows.ps1 -Architecture ${{ matrix.arch }} -CrossArm64:$cross
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request'
         with:
@@ -454,7 +485,7 @@ jobs:
   linux:
     if: *build-eligible
     name: Linux amd64
-    runs-on: ubuntu-24.04
+    runs-on: *local-linux
     timeout-minutes: 90
     defaults:
       run:
@@ -471,16 +502,25 @@ jobs:
         with:
           channel: stable
           flutter-version-file: .fvmrc
-          cache: ${{ github.ref_type != 'tag' }}
+          cache: ${{ runner.environment == 'github-hosted' && github.ref_type != 'tag' }}
+          cache-path: ${{ github.ref_type == 'tag' && format('{0}/flutter-sdk', runner.temp) || '' }}
       - name: Verify the pinned Flutter SDK
         run: python3 tool/ci/build.py setup
       - name: Install dependencies
         run: python3 tool/ci/build.py deps
       - *desktop-go
       - name: Install Linux build dependencies
+        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev
+      - *local-tools
+      - name: Reuse Linux development Cargo builds
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev'
+        run: |
+          dir=third_party/FlClash/.dart_tool/embedded/.cargo
+          mkdir -p "$dir"
+          printf '[build]\ntarget-dir = "%s/core-linux-amd64"\n' "$RUNNER_TOOL_CACHE" > "$dir/config.toml"
       - *desktop-key
       - *desktop-cache
       - name: Enable Linux desktop target
@@ -530,30 +570,6 @@ jobs:
           archive="$(find build/release/packages -type f -name '*-linux-amd64.tar.gz' -print -quit)"
           test -n "$archive"
           bash tool/ci/test_linux_package.sh "$archive"
-
-  verify-packages:
-    needs: [macos, android, android-check, windows, linux, linux-smoke]
-    if: github.ref == 'refs/heads/ci/hosted-packaging'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: package-*
-          merge-multiple: true
-          path: build/release/packages
-      - name: Verify package set and Android signing manifest without publishing
-        run: python3 tool/ci/release.py verify-packages
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: checksums
-          path: build/release/packages/*.sha256
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
 
   release:
     needs: [build, macos, android, android-check, windows, linux, linux-smoke]

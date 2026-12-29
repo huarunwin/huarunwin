@@ -99,16 +99,13 @@ def check_tag(tag):
     return version
 
 
-def metadata(env, pubspec, updates, *, packaging_only=False):
+def metadata(env, pubspec, updates):
     match = re.search(r"^version:\s*[\"']?([^\s\"']+)", pubspec, re.MULTILINE)
     base = re.fullmatch(SEMVER, match[1]) if match else None
     if not base:
         raise ValueError("pubspec.yaml must contain a semantic version")
     ref = env["GITHUB_REF"]
-    if packaging_only and ref == "refs/heads/ci/hosted-packaging":
-        tag, pre, version = None, True, base[1]
-        app_version = f'{version}-ci.{env["GITHUB_RUN_NUMBER"]}'
-    elif ref == "refs/heads/dev":
+    if ref == "refs/heads/dev":
         tag, pre, version = "pre", True, base[1]
         app_version = f'{version}-pre.{env["GITHUB_RUN_NUMBER"]}'
     elif ref.startswith("refs/tags/") and ref != "refs/tags/pre":
@@ -523,12 +520,9 @@ def main():
             print("Public Hub changelog is valid.")
         else:
             print("No formal tag; prepared Hub changelog is not required.")
-    elif command in ("metadata", "verify-packages"):
+    elif command == "metadata":
         info = metadata(os.environ, Path("pubspec.yaml").read_text(),
-                        read_hub_updates(), packaging_only=True)
-        if command == "verify-packages":
-            verify_packages(info, OUTPUT / "packages")
-            return
+                        read_hub_updates())
         OUTPUT.mkdir(parents=True, exist_ok=True)
         (OUTPUT / "metadata.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
         if os.environ.get("GITHUB_OUTPUT"):
@@ -546,9 +540,7 @@ def main():
         repo = os.environ["GITHUB_REPOSITORY"]
         url = f'https://github.com/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
         packages = OUTPUT / "packages"
-        with (packages / info["assets"][-1]).open("w") as checksums:
-            for name in info["assets"][:-1]:
-                checksums.write(f"{file_digest(packages / name)}  {name}\n")
+        verify_packages(info, packages)
         api = GitHub(repo, os.environ["GH_TOKEN"])
         verify_client_source(repo, info["sha"])
         result = publish(api, info, packages, url)
@@ -559,7 +551,7 @@ def main():
                 summary.write(f'[Release](https://github.com/{repo}/releases/tag/{quote(info["tag"], safe="")})\n'
                               if result else "源码已有更新，本次未覆盖 Release。\n")
     else:
-        raise ValueError("Usage: python3 tool/ci/release.py validate|metadata|verify-packages|publish|check-tag vX.Y.Z")
+        raise ValueError("Usage: python3 tool/ci/release.py validate|metadata|publish|check-tag vX.Y.Z")
 
 
 if __name__ == "__main__":

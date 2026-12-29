@@ -36,7 +36,7 @@ Windows 需要 PowerShell 7。Inno Setup 6 安装在非默认位置时，用环�
 
 ### 本机六包验收
 
-在 `ci/local-packaging` 分支，两份检出保持相同提交，使用相同的新构建号（例如 `--number 3`）分别运行上表的三个目标。Linux 侧再运行启动检查，Android 侧可运行 `python3 -m unittest discover -s tool/ci -p 'test_android_*.py'`。Windows 使用 x64 主机。无需注册 runner 或提供发布凭据。
+两份检出保持相同提交，使用相同的新构建号（例如 `--number 3`）分别运行上表的三个目标。Linux 侧再运行启动检查，Android 侧可运行 `python3 -m unittest discover -s tool/ci -p 'test_android_*.py'`。Windows 使用 x64 主机。无需注册 runner 或提供发布凭据。
 
 在一个新的批次目录（例如 `build/release/local.3/`）中，放入本次 `local-android.json`、`local-linux.json`、`local-windows.json`，在其 `packages/` 子目录只放同一版本的三份 APK、Android 签名清单、Windows amd64 安装器与便携 ZIP、Linux amd64 tar.gz。执行：
 
@@ -48,7 +48,7 @@ python tool/ci/verify_local.py build/release/local.3
 
 ### 本机桌面 ARM64 交叉打包
 
-`ci/local-packaging` 分支的 `--arm64` 仅供准备好交叉工具链的 Windows x64 或 Linux x64 检出使用，不改变 Actions 矩阵、客户端更新配置或正式发行清单。两套架构共享 Flutter 临时输出，必须串行构建，切换架构时核对原生插件、内核、助手和 Dart 快照的实际架构。
+本地计时入口的 `--arm64` 用于准备好交叉工具链的 Windows x64 或 Linux x64 检出。受保护的 Windows 打包任务采用相同的交叉编译路径，版本与签名由正式工作流提供；Linux ARM64 仅用于本机试验。两套架构共享 Flutter 临时输出，必须串行构建，切换架构时核对原生插件、内核、助手和 Dart 快照的实际架构。
 
 先按上文准备相应平台的 x64 环境。Flutter 3.50.3 的高层命令会选择 Windows 主机架构或拒绝 Linux x64 → arm64；本地脚本只用它生成项目配置，再由目标架构的 CMake 工程调用 Flutter 自带的 `release_bundle_<平台>-arm64_assets`。使用独立的 FVM 缓存，避免覆盖日常开发所用 SDK。下面是本次工具链的准备条件：
 

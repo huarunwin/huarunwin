@@ -1,16 +1,19 @@
 #!/bin/bash
 # Install outside the checkout and runner directory on the dedicated runner.
-# This hook is defense in depth. Only dispatch reviewed code to this Mac.
+# Used before checkout; never source environment or code from the job workspace.
 set -eu
 
 deny() {
-  echo '::error::This runner only accepts protected Android builds.' >&2
+  echo '::error::This runner only accepts protected packaging jobs.' >&2
   exit 1
 }
 
 repo=huarunwin/huarunwin
 [[ ${GITHUB_REPOSITORY:-} == "$repo" ]] || deny
-[[ ${GITHUB_JOB:-} == android-core || ${GITHUB_JOB:-} == android ]] || deny
+case "${RUNNER_OS:-}:${GITHUB_JOB:-}" in
+  Linux:android-core|Linux:android|Linux:linux|Windows:windows) ;;
+  *) deny ;;
+esac
 [[ ${GITHUB_EVENT_NAME:-} == push || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || deny
 [[ ${GITHUB_REF_PROTECTED:-} == [Tt]rue ]] || deny
 ref=${GITHUB_REF:-}

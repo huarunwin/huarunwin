@@ -11,8 +11,15 @@ Set-Location (Join-Path $PSScriptRoot '../..')
 $target = if ($Architecture -eq 'amd64') { 'x64' } else { 'arm64' }
 $hostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($CrossArm64) {
-  if ($env:GITHUB_ACTIONS -eq 'true' -or $hostArch -ine 'x64' -or $Architecture -ne 'arm64') {
-    throw 'CrossArm64 is only for local x64 to ARM64 builds'
+  if ($hostArch -ine 'x64' -or $Architecture -ne 'arm64') {
+    throw 'CrossArm64 requires x64 to ARM64'
+  }
+  if ($env:GITHUB_ACTIONS -eq 'true') {
+    if ($env:RUNNER_ENVIRONMENT -ne 'self-hosted' -or $env:GITHUB_REF_PROTECTED -ne 'true' -or
+        $env:GITHUB_JOB -ne 'windows' -or -not $env:HUARUNWIN_ARM64_ENV) {
+      throw 'CrossArm64 requires the protected Windows packaging runner'
+    }
+    . $env:HUARUNWIN_ARM64_ENV
   }
 } elseif ($hostArch -ine $target) {
   throw 'Windows packages must be built on a runner with the matching architecture'
@@ -163,7 +170,7 @@ $license = Get-Content -LiteralPath 'LICENSE' -Raw -Encoding UTF8
 [IO.File]::WriteAllText((Join-Path $stage 'LICENSE.txt'), $license, [Text.UTF8Encoding]::new($true))
 
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
-if ($env:GITHUB_ACTIONS -ne 'true' -and $env:INNO_SETUP_COMPILER) {
+if (($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -eq 'self-hosted') -and $env:INNO_SETUP_COMPILER) {
   $compiler = $env:INNO_SETUP_COMPILER
 }
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup 6 is required' }

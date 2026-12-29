@@ -407,33 +407,33 @@ class PublicationTests(unittest.TestCase):
                     self.assertEqual(request.full_url, f"https://github.com/example/app/archive/{SHA}.zip")
                     self.assertEqual(git.call_args.args[0][-1], SHA)
 
-    def test_hosted_build_cannot_publish_and_checks_downloaded_artifacts(self):
-        env = {"GITHUB_REF": "refs/heads/ci/hosted-packaging", "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "42"}
-        info = metadata(env, PUBSPEC, UPDATES, packaging_only=True)
-        self.assertIsNone(info["tag"])
-        self.assertEqual(info["app_version"], "0.1.0-ci.42")
-        self.assertEqual(info["update_channel"], "debug")
-        with (patch("release.OUTPUT", self.directory), patch("release.read_hub_updates", return_value=UPDATES),
-              patch.dict(os.environ, env), patch("release.GitHub") as api, patch("builtins.print")):
-            (self.directory / "metadata.json").write_text(json.dumps(info))
-            with patch("sys.argv", ["release.py", "publish"]), self.assertRaisesRegex(ValueError, "Only dev"):
-                main()
-            api.assert_not_called()
-            _, _, files, _, _ = self.public_build(dict(info, tag="fixture"))
-            packages = self.directory / "packages"
-            packages.mkdir()
-            for name in info["assets"][:-1]:
-                (packages / name).write_bytes(files[name])
-            verify_packages(info, packages)
-            checksums = packages / info["assets"][-1]
-            self.assertEqual(checksums.read_text(), files[checksums.name].decode())
-            checksums.unlink()
-            (packages / f'{info["asset_stem"]}-android-arm64-v8a.apk').write_bytes(b"wrong APK")
-            with self.assertRaisesRegex(ValueError, "signing record"):
+    def test_reject_invalid_packages_before_any_release_api_call(self):
+        for ref in ("refs/heads/dev", "refs/tags/v2.3.4"):
+            env = {"GITHUB_REF": ref, "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "42",
+                   "GITHUB_REPOSITORY": "example/app", "GITHUB_RUN_ID": "456"}
+            with (self.subTest(ref=ref), tempfile.TemporaryDirectory() as tmp,
+                  patch("release.OUTPUT", Path(tmp)), patch("release.read_hub_updates", return_value=UPDATES),
+                  patch.dict(os.environ, env), patch("release.GitHub") as api,
+                  patch("sys.argv", ["release.py", "publish"]), patch("builtins.print")):
+                pubspec = Path("pubspec.yaml").read_text()
+                info = metadata(env, pubspec, UPDATES)
+                (Path(tmp) / "metadata.json").write_text(json.dumps(info))
+                _, _, files, _, _ = self.public_build(info)
+                packages = Path(tmp) / "packages"
+                packages.mkdir()
+                for name in info["assets"][:-1]:
+                    (packages / name).write_bytes(files[name])
                 verify_packages(info, packages)
-            (packages / info["assets"][0]).unlink()
-            with self.assertRaisesRegex(ValueError, "Missing"):
-                verify_packages(info, packages)
+                checksums = packages / info["assets"][-1]
+                self.assertEqual(checksums.read_text(), files[checksums.name].decode())
+                checksums.unlink()
+                (packages / f'{info["asset_stem"]}-android-arm64-v8a.apk').write_bytes(b"wrong APK")
+                with self.assertRaisesRegex(ValueError, "signing record"):
+                    main()
+                (packages / info["assets"][0]).unlink()
+                with self.assertRaisesRegex(ValueError, "Missing"):
+                    main()
+                api.assert_not_called()
 
     def test_public_downloads_have_matching_hashes_and_android_identities(self):
         check, replies, payloads, records, manifests = self.public_build(self.info)
