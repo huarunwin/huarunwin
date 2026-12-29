@@ -4,55 +4,50 @@
 
 # 华润赢 · HuarunWin
 
-跨平台的翻墙应用商店，让发现、下载和安装更简单。
+跨平台的翻墙应用商店，让发现、下载和安装更简单。<br>
+内置基于 Concord 内核的代理功能，支持 Clash 格式配置。
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.50.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
-[![Platforms](https://img.shields.io/badge/安装包-Android%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-0071E3?style=flat-square)](#下载)
-[![License](https://img.shields.io/badge/许可-GPL--3.0--only-2E7D32?style=flat-square)](LICENSE)
+[![最新正式版](https://img.shields.io/github/v/release/huarunwin/huarunwin?style=flat-square&label=release)](https://github.com/huarunwin/huarunwin/releases/latest)
+[![GitHub 下载量](https://img.shields.io/github/downloads/huarunwin/huarunwin/total?style=flat-square&logo=github)](https://github.com/huarunwin/huarunwin/releases)
+[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-2E7D32?style=flat-square)](LICENSE)
+[![Telegram 频道](https://img.shields.io/badge/Telegram-channel-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/huarunying)
 
-[网站](https://huarun.win/) · [下载](#下载) · [项目文档](docs/README.md) · [问题反馈](https://github.com/huarunwin/huarunwin/issues)
+[官网](https://huarun.win/) · **[下载](#下载)** · [快速开始](#快速开始) · [从源码运行](#从源码运行) · [项目文档](docs/README.md)
 
 </div>
 
 <p align="center">
-  <strong>常规模式</strong><br>
-  <img src="docs/images/preview.png" alt="华润赢发现页：桌面和手机均展示全部平台的应用，桌面为网格，手机为列表" width="96%">
+  <strong>常规模式</strong> · 发现应用<br>
+  <img src="docs/images/preview.png" alt="华润赢发现页：桌面和手机均展示全部平台的应用，桌面为网格，手机为列表" width="92%">
 </p>
 
 <p align="center">
-  <strong>翻墙优先</strong><br>
-  <img src="docs/images/preview-proxy.png" alt="华润赢代理仪表盘：桌面端和 Android 端展示示例订阅、出站模式、策略组和网络速度" width="96%">
+  <strong>翻墙优先</strong> · 代理仪表盘<br>
+  <img src="docs/images/preview-proxy.png" alt="华润赢代理仪表盘：桌面端和 Android 端展示示例订阅、出站模式、策略组和网络速度" width="92%">
 </p>
-
-华润赢是一个**跨平台的翻墙应用商店**，汇集代理客户端、服务端、订阅工具、规则与配置，并提供 VPS 与机场的公开资料。你可以在这里发现、下载、安装和管理翻墙工具，也可以通过内置的 [FlClash](https://github.com/concord-net/FlClash)（基于 Concord 内核）直接导入订阅、选择节点并连接，无需另装代理客户端。
-
-应用、VPS 与机场资料来自 [huarun.win](https://huarun.win/)。华润赢适配手机、平板和桌面，采用 [GNU GPL 第 3 版](LICENSE) 开源。
 
 ## 功能
 
-- **发现翻墙工具**：浏览代理客户端、服务端、订阅工具、规则与配置，按类型搜索，按平台、内核、代码状态和价格筛选客户端。
-- **应用详情**：查看版本、更新说明、截图与官方渠道，按实际平台和架构选择安装包。
-- **应用库**：集中查看下载任务、已安装与待安装的应用，以及可确认的更新；支持搜索、筛选、取消和重试。
-- **Android 安装与 APK 处理**：导入本地 APK，经系统确认安装；可选个人密钥重签、修改包名，以及密钥导入与备份。
-- **macOS 安装助手**：处理 DMG／ZIP 中的应用，检查应用身份、签名与架构，确认后安装或替换。
-- **Linux 应用管理**支持按发行版和架构选择 DEB／RPM／Arch 包或 AppImage，安装后核对本机状态，提供可确认的打开、更新和卸载操作。
-- **VPS 与机场**：浏览公开资料，按条件搜索与筛选，在应用内查看详情。
-- **内置代理**支持导入订阅和本地配置、节点测速、切换出站模式和查看流量统计。Android 可使用系统 VPN 或本机代理，桌面端可使用系统代理或虚拟网卡。详见[代理仪表盘](docs/proxy-dashboard.md)。
-- **导航模式**可在「设置 → 外观」中切换。常规模式优先展示应用和服务目录，翻墙优先模式把仪表盘、代理和配置放在前面。
-- **适应不同屏幕**：手机、平板与桌面布局，浅色／深色主题和本地缓存；无内置广告、分析统计或崩溃上报。
+- 在「**发现**」中搜索代理客户端、服务端、订阅工具、规则与配置。可按平台、内核、代码状态和价格筛选客户端。
+- 从应用详情页**下载和安装**适合设备的版本。Android 支持导入和重签 APK，macOS 提供安装助手，Windows 调用系统安装器，Linux 支持发行版软件包和 AppImage。[查看安装流程](docs/installation.md)
+- 在「**应用库**」中管理下载任务、重试失败的下载，查看已安装应用和可用更新。
+- 通过[**内置代理**](docs/proxy-dashboard.md)导入订阅或本地配置，测试节点延迟、切换出站模式、查看网速和流量统计。
+- 按条件筛选 **VPS 和机场**，在应用内查看详情。应用和服务资料来自 [huarun.win](https://huarun.win/)。
+- 界面适配**手机、平板和桌面**，支持浅色和深色主题。
+- 客户端**无内置广告、分析统计或崩溃上报**。详见[隐私说明](docs/privacy.md)。
 
 ## 下载
 
-正式版见 [GitHub Releases](https://github.com/huarunwin/huarunwin/releases/latest)，Linux 安装包已在[测试版](https://github.com/huarunwin/huarunwin/releases/tag/pre)提供。
+从 GitHub Releases 下载[最新正式版](https://github.com/huarunwin/huarunwin/releases/latest)或[测试版](https://github.com/huarunwin/huarunwin/releases/tag/pre)，在 **Assets** 中按系统和处理器选择安装包。
 
-| 平台 | 安装包 | 说明 |
+| 平台 | 安装包 | 选择与安装 |
 | --- | --- | --- |
-| Android | `arm64`、`armv7`、`x64` APK | 大多数手机选择 `arm64`；其余按设备 ABI 选择。 |
-| Linux | `amd64` tar.gz | 已在 Ubuntu 24.04 x86_64 验证，完整解压后运行 `huarunwin`。运行依赖及手动更新步骤见[安装流程](docs/installation.md#linux-运行与安装)。 |
-| macOS 13 及以上 | `arm64`、`amd64` DMG | Apple Silicon 选择 `arm64`，Intel 选择 `amd64`。 |
-| Windows | `amd64`、`arm64` 安装版 EXE／便携 ZIP | x64 需 Windows 10 1809 及以上，ARM64 需 Windows 11；ZIP 完整解压后运行。 |
+| Android | APK | 大多数手机选 `arm64-v8a`，32 位 ARM 设备选 `armeabi-v7a`，x64 设备选 `x86_64`。 |
+| Windows | 安装版 EXE 或便携版 ZIP | x64 选 `amd64`（Windows 10 1809 及以上），ARM64 选 `arm64`（Windows 11 及以上）。便携版需完整解压。 |
+| macOS 13 及以上 | DMG | Apple 芯片选 `arm64`，Intel 芯片选 `amd64`。首次打开受阻时请看[常见问题排查](#常见问题排查)。 |
+| Linux | `amd64` tar.gz | 完整解压后运行 `huarunwin`。已在 Ubuntu 24.04 x86_64 验证，详见[运行依赖与更新步骤](docs/installation.md#linux-运行与安装)。 |
 
-当前源码已为 Android、macOS、Windows 和 Linux 接入代理功能。各平台的实际验证范围见[验证记录](docs/verification.md)，下载时请以对应版本的 [Release 说明和附件](https://github.com/huarunwin/huarunwin/releases)为准。Linux 构建条件见[运行与构建](docs/development.md#linux)。
+预览图展示当前源码的界面。内置代理和导航模式以[各版本的发布说明](https://github.com/huarunwin/huarunwin/releases)为准，平台测试范围见[验证记录](docs/verification.md)。
 
 ## 常见问题排查
 
@@ -72,13 +67,33 @@ macOS 安装包目前使用 ad-hoc 签名，尚未接入 Apple Developer ID 签�
 
 ## 快速开始
 
-按 [运行与构建](docs/development.md) 安装项目固定的 Flutter 和目标平台工具链，先执行 `git submodule update --init --recursive`，再执行 `fvm flutter pub get`。构建 Android 时先运行 `python3 tool/build_proxy_android.py` 编译内核，再用 `fvm flutter run` 启动。
+**下载应用**　打开「发现」，搜索应用并进入详情页，选择安装包。下载开始后，在「应用库 → 下载任务」中查看进度，完成后按提示安装。
 
-## 反馈与文档
+**导入订阅**　常规模式下，打开「翻墙」，点击仪表盘右上角的「管理配置」。在「翻墙优先」模式下可直接打开「配置」。导入自己的订阅或本地文件后，回到仪表盘选择节点并启动代理。
 
-功能建议、问题和审计结论请提交到 [GitHub Issues](https://github.com/huarunwin/huarunwin/issues)，安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告。提交前请移除日志与截图中的个人信息。
+**切换导航**　在「设置 → 外观 → 导航模式」中选择「常规模式」或「翻墙优先」。切换时保留当前配置和连接。
 
-功能、架构、安装、发布及验证资料见[文档索引](docs/README.md)，客户端数据处理方式见[隐私说明](docs/privacy.md)。贡献代码前请阅读 [AGENTS.md](AGENTS.md)。
+## 从源码运行
+
+以 Android 为例，先按[运行与构建](docs/development.md#android)准备工具链，连接设备后执行以下命令。
+
+```sh
+git clone --recurse-submodules https://github.com/huarunwin/huarunwin.git
+cd huarunwin
+fvm flutter pub get
+python3 tool/build_proxy_android.py
+fvm flutter run
+```
+
+其他平台的依赖和启动命令见[运行与构建](docs/development.md)。
+
+## 反馈与支持
+
+加入 [Telegram 群组](https://t.me/hunrunwin)交流使用经验，或关注 [Telegram 频道](https://t.me/huarunying)获取更新通知。
+
+- 功能建议、使用问题和已公开的审计结论请提交到 [GitHub Issues](https://github.com/huarunwin/huarunwin/issues)。请先遮去日志和截图中的订阅地址、令牌和个人信息。
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 私密报告。
+- 更多资料见[文档索引](docs/README.md)。贡献代码前请阅读 [AGENTS.md](AGENTS.md)。
 
 ## 许可与致谢
 
