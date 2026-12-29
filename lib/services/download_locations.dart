@@ -34,6 +34,17 @@ class DownloadLocations extends ChangeNotifier {
 
   Directory get directory => _directory;
 
+  static List<String>? _readPaths(SharedPreferences preferences, String key) {
+    final value = preferences.get(key);
+    if (value == null) return null;
+    if (value is! List || value.any((path) => path is! String)) {
+      // An unknown format may contain roots still referenced by tasks.json.
+      // Do not replace it or classify those tasks as corrupt.
+      throw const FormatException('下载目录设置格式无效。');
+    }
+    return value.cast<String>();
+  }
+
   static Future<Directory?> firstWritableDirectory(
     Iterable<Directory> candidates,
   ) async {
@@ -71,11 +82,12 @@ class DownloadLocations extends ChangeNotifier {
     final legacy = p.normalize(legacyDirectory.absolute.path);
     final fallback = p.normalize(defaultDirectory.absolute.path);
     final saved =
-        preferences.getStringList(_preferenceKey) ??
-        preferences.getStringList(_legacyPreferenceKey);
+        _readPaths(preferences, _preferenceKey) ??
+        _readPaths(preferences, _legacyPreferenceKey);
+    final hadLegacyDirectory = await legacyDirectory.exists();
     final roots = <String>{
       legacy,
-      if (await legacyDirectory.exists())
+      if (hadLegacyDirectory)
         p.normalize(await legacyDirectory.resolveSymbolicLinks()),
       for (final path in saved ?? const <String>[])
         if (p.isAbsolute(path)) p.normalize(path),
@@ -85,7 +97,7 @@ class DownloadLocations extends ChangeNotifier {
     final selected =
         saved != null && saved.isNotEmpty && p.isAbsolute(saved.first)
         ? p.normalize(saved.first)
-        : await legacyDirectory.exists()
+        : hadLegacyDirectory
         ? legacy
         : fallback;
     roots.add(selected);
@@ -112,7 +124,7 @@ class DownloadLocations extends ChangeNotifier {
 
   Future<void> refreshPreferences() => _serial(() async {
     await _preferences.reload();
-    final saved = _preferences.getStringList(_preferenceKey);
+    final saved = _readPaths(_preferences, _preferenceKey);
     if (saved == null || saved.isEmpty || !p.isAbsolute(saved.first)) return;
     _roots = {
       ..._roots,

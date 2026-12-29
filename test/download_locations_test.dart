@@ -116,6 +116,156 @@ void main() {
     expect(await defaults.exists(), isFalse);
   });
 
+  test(
+    'startup restores before a concurrent download can duplicate history',
+    () async {
+      final pending = Completer<DownloadLocations>();
+      final downloads = DownloadManager(
+        legacy,
+        loadLocations: () => pending.future,
+      );
+      managers.add(downloads);
+      const app = CatalogApp(
+        id: 'fixture',
+        name: 'Fixture',
+        url: 'https://example.com/fixture',
+      );
+      const link = DownloadLink(
+        label: 'APK',
+        url: 'https://example.com/app.apk',
+        platform: 'Android',
+        kind: 'apk',
+      );
+      final original = DownloadTask(
+        id: 'initial',
+        appName: app.name,
+        appKey: app.key,
+        url: link.url,
+        filePath: p.join(legacy.path, 'initial', 'app.apk'),
+        platform: 'Android',
+        kind: 'apk',
+        createdAt: DateTime.now(),
+        state: DownloadState.downloaded,
+      );
+      await File(original.filePath).create(recursive: true);
+      final index = File(p.join(legacy.path, 'tasks.json'));
+      await index.writeAsString(jsonEncode([original.toJson()]));
+      final restore = downloads.restore();
+      final download = downloads.download(app, link);
+      final refresh = downloads.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(downloads.tasks, isEmpty);
+      pending.complete(await load());
+      await Future.wait([restore, refresh]);
+      expect((await download).id, original.id);
+      expect(downloads.tasks.single.originalModifiedAt, isNotNull);
+      await downloads.flushHistory();
+      expect(
+        (jsonDecode(await index.readAsString()) as List).single['id'],
+        original.id,
+      );
+    },
+  );
+
+  test(
+    'unavailable directory can be retried without rewriting the history',
+    () async {
+      var blocked = true;
+      final downloads = DownloadManager(
+        legacy,
+        loadLocations: () async {
+          if (blocked) throw const FileSystemException('unavailable');
+          return load();
+        },
+      );
+      managers.add(downloads);
+      await legacy.create(recursive: true);
+      final index = File(p.join(legacy.path, 'tasks.json'));
+      await index.writeAsString('[]');
+      await downloads.restore();
+      expect(downloads.historyWarning, contains('目录暂时不可用'));
+      final source = await File(p.join(sandbox.path, 'incoming.apk'))
+          .writeAsBytes([1]);
+      await expectLater(
+        downloads.importFile(source, platform: 'Android'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await index.readAsString(), '[]');
+      blocked = false;
+      await downloads.refresh();
+      expect(downloads.historyWarning, isNull);
+      await downloads.importFile(source, platform: 'Android');
+      expect(downloads.tasks.single.appName, 'incoming');
+    },
+  );
+
+  test(
+    'unknown directory settings leave roots and history untouched',
+    () async {
+      await preferences.setString('downloadDirectories', 'unknown');
+      final downloads = DownloadManager(legacy, loadLocations: load);
+      managers.add(downloads);
+      await legacy.create(recursive: true);
+      final index = File(p.join(legacy.path, 'tasks.json'));
+      await index.writeAsString('[]');
+      await downloads.restore();
+      expect(downloads.historyUnavailable, isTrue);
+      expect(preferences.get('downloadDirectories'), 'unknown');
+      expect(await index.readAsString(), '[]');
+      await preferences.setStringList('downloadDirectories', [defaults.path]);
+      await downloads.refresh();
+      expect(downloads.historyUnavailable, isFalse);
+      expect(downloads.downloadDirectory.path, defaults.path);
+    },
+  );
+
+  test('closing during startup discards a late directory result', () async {
+    final pending = Completer<DownloadLocations>();
+    final downloads = DownloadManager(
+      legacy,
+      loadLocations: () => pending.future,
+    );
+    final restore = downloads.restore();
+    downloads.dispose();
+    downloads.client.close(force: true);
+    downloads.macResolver.client.close(force: true);
+    pending.complete(await load());
+    await restore;
+    expect(downloads.locations, isNull);
+    expect(await legacy.exists(), isFalse);
+  });
+
+  test('large history publishes one complete snapshot in file order', () async {
+    final downloads = DownloadManager(legacy, loadLocations: load);
+    managers.add(downloads);
+    await legacy.create(recursive: true);
+    final records = [
+      for (var i = 0; i < 256; i++)
+        DownloadTask(
+          id: 'job-$i',
+          appName: 'Fixture $i',
+          url: 'https://example.com/app.apk',
+          filePath: p.join(legacy.path, 'job-$i', 'app.apk'),
+          platform: 'Android',
+          kind: 'apk',
+          createdAt: DateTime.utc(2026),
+          state: DownloadState.cancelled,
+        ).toJson(),
+    ];
+    final index = File(p.join(legacy.path, 'tasks.json'));
+    await index.writeAsString(jsonEncode(records));
+    expect(await index.length(), greaterThan(64 * 1024));
+    final sizes = <int>[];
+    downloads.addListener(() => sizes.add(downloads.tasks.length));
+    await downloads.restore();
+    expect(sizes, [records.length]);
+    expect(
+      downloads.tasks.map((task) => task.id),
+      records.map((item) => item['id']),
+    );
+    expect(downloads.historyWarning, isNull);
+  });
+
   test('Android uses the first writable external directory', () async {
     final preferred = Directory(p.join(sandbox.path, 'external', 'Download'));
     final fallback = Directory(p.join(sandbox.path, 'external', 'downloads'));

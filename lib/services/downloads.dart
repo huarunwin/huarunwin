@@ -721,7 +721,8 @@ class DownloadManager extends ChangeNotifier {
     MacDownloadResolver? macResolver,
     this.maxConcurrentDownloads = 3,
     this.writeHistory,
-    this.locations,
+    DownloadLocations? locations,
+    this.loadLocations,
     this.copies,
     this.foreground,
     this.github,
@@ -729,6 +730,8 @@ class DownloadManager extends ChangeNotifier {
     this.installationPreferences,
     bool? readAndroidMetadata,
   }) : assert(maxConcurrentDownloads > 0),
+       assert(locations == null || loadLocations == null),
+       _locations = locations,
        readAndroidMetadata = readAndroidMetadata ?? Platform.isAndroid,
        client =
            client ??
@@ -756,7 +759,9 @@ class DownloadManager extends ChangeNotifier {
   // The original directory remains the fixed home for tasks.json and incoming
   // APK staging. Package locations can change independently.
   final Directory directory;
-  final DownloadLocations? locations;
+  final Future<DownloadLocations> Function()? loadLocations;
+  DownloadLocations? _locations;
+  DownloadLocations? get locations => _locations;
   final AndroidDownloadCopies? copies;
   final Map<String, CancelToken> _copyTokens = {};
   final AndroidDownloadForeground? foreground;
@@ -835,12 +840,17 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _persistence = Future.value();
   Object? _historyError;
   Future<void>? _restoring;
+  bool _disposed = false;
   bool _restored = false;
   bool _historyReadFailed = false;
   bool _historyRecovered = false;
   bool _restoreCheckFailed = false;
   List<int>? _pendingHistoryBackup;
-  String? get historyWarning => _historyReadFailed
+  bool get historyUnavailable => _historyReadFailed || _restoreCheckFailed;
+  String? get historyWarning =>
+      _historyReadFailed && loadLocations != null && locations == null
+      ? '下载目录暂时不可用，请刷新重试。'
+      : _historyReadFailed
       ? '暂时无法读取下载历史，原记录已保留，请刷新重试。'
       : _pendingHistoryBackup != null
       ? '部分下载记录损坏，原历史尚未完成备份，已暂停保存，请刷新重试。'
@@ -857,10 +867,14 @@ class DownloadManager extends ChangeNotifier {
   static const maxBytes = 4 * 1024 * 1024 * 1024;
   File get _index => File(p.join(directory.path, 'tasks.json'));
 
-  Future<void> flushHistory() => _persistence;
+  Future<void> flushHistory() async {
+    await _restoring;
+    await _persistence;
+  }
 
   @override
   void dispose() {
+    _disposed = true;
     foreground?.dispose();
     locations?.removeListener(notifyListeners);
     copies?.removeListener(notifyListeners);
@@ -872,13 +886,35 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> restore() {
-    if (_restored) return Future.value();
+    if (_restored || _disposed) return Future.value();
     return _restoring ??= _restore().whenComplete(() => _restoring = null);
   }
 
+  static List<Object?> _decodeHistory(List<int> bytes) {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! List) throw const FormatException('下载历史不是列表。');
+    return decoded;
+  }
+
   Future<void> _restore() async {
-    await directory.create(recursive: true);
-    final canonicalDirectory = await directory.resolveSymbolicLinks();
+    final String canonicalDirectory;
+    try {
+      // Resolve the original location before creating the history directory:
+      // its prior existence distinguishes upgrades from fresh installations.
+      if (loadLocations != null && locations == null) {
+        final loaded = await loadLocations!();
+        if (_disposed) return;
+        _locations = loaded..addListener(notifyListeners);
+      }
+      await copies?.refresh(validate: false);
+      if (_disposed) return;
+      await directory.create(recursive: true);
+      canonicalDirectory = await directory.resolveSymbolicLinks();
+    } on Exception {
+      _historyReadFailed = true;
+      if (!_disposed) notifyListeners();
+      return;
+    }
     var modifiedTimesChanged = false;
     List<int> original;
     try {
@@ -888,14 +924,14 @@ class DownloadManager extends ChangeNotifier {
       final missingCodes = Platform.isWindows ? [2, 3] : [2, 20];
       _historyReadFailed = !missingCodes.contains(error.osError?.errorCode);
       _restored = !_historyReadFailed;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
       return;
     }
     List<Object?> saved;
     try {
-      final decoded = jsonDecode(utf8.decode(original));
-      if (decoded is! List) throw const FormatException('下载历史不是列表。');
-      saved = decoded;
+      saved = original.length > 64 * 1024
+          ? await compute(_decodeHistory, original)
+          : _decodeHistory(original);
     } on FormatException {
       _pendingHistoryBackup = original;
       _historyRecovered = true;
@@ -904,8 +940,11 @@ class DownloadManager extends ChangeNotifier {
       return;
     }
     var invalidItems = false;
+    final existingIds = tasks.map((task) => task.id).toSet();
     final savedIds = <String>{};
+    final restored = <DownloadTask>[];
     for (final item in saved) {
+      if (_disposed) return;
       DownloadTask task;
       try {
         if (item is! Map) throw const FormatException('下载记录格式无效。');
@@ -925,8 +964,8 @@ class DownloadManager extends ChangeNotifier {
         invalidItems = true;
         continue;
       }
-      if (tasks.any((existing) => existing.id == task.id)) continue;
-      tasks.add(task);
+      if (existingIds.contains(task.id)) continue;
+      restored.add(task);
       final previousState = task.state;
       final interrupted = task.busy;
       final operationPackage = task.operationPackage;
@@ -990,7 +1029,7 @@ class DownloadManager extends ChangeNotifier {
           modifiedTimesChanged = true;
         }
         for (final package in DownloadPackage.values) {
-          if (await _updatePackageModifiedTime(task, package)) {
+          if (await _updatePackageModifiedTime(task, package, restoring: true)) {
             modifiedTimesChanged = true;
           }
         }
@@ -998,6 +1037,10 @@ class DownloadManager extends ChangeNotifier {
         _restoreCheckFailed = true;
       }
     }
+    // Publish a complete snapshot. A partially restored task must never be
+    // offered for installation, removal or retry during the startup scan.
+    if (_disposed) return;
+    tasks.addAll(restored);
     _restored = true;
     if (invalidItems) {
       _pendingHistoryBackup = original;
@@ -1024,13 +1067,25 @@ class DownloadManager extends ChangeNotifier {
     _pendingHistoryBackup = null;
   }
 
+  Future<void> _waitForStartup() async {
+    if (loadLocations != null && locations == null) {
+      await restore();
+      if (locations == null) {
+        throw const FileSystemException('下载目录暂时不可用，请刷新重试。');
+      }
+    } else {
+      await _restoring;
+    }
+  }
+
   Future<void> refresh() {
     final pending = _refreshing;
     if (pending != null) return pending;
     if (Platform.isAndroid) installedApps.invalidate();
     final future =
         (() async {
-          if (_historyReadFailed) await restore();
+          if (_historyReadFailed || _restoring != null) await restore();
+          if (_disposed) return;
           if (_pendingHistoryBackup != null || _historyError != null) {
             _emit();
             await flushHistory();
@@ -1042,7 +1097,7 @@ class DownloadManager extends ChangeNotifier {
         })().whenComplete(() {
           _refreshing = null;
           apkMetadataRevision++;
-          notifyListeners();
+          if (!_disposed) notifyListeners();
         });
     _refreshing = future;
     notifyListeners();
@@ -1053,6 +1108,7 @@ class DownloadManager extends ChangeNotifier {
     DownloadTask task,
     DownloadPackage package, {
     bool allowBusy = false,
+    bool restoring = false,
   }) async {
     if (task.deleting ||
         !allowBusy && task.busy ||
@@ -1065,7 +1121,7 @@ class DownloadManager extends ChangeNotifier {
     try {
       final stat = await File(path).stat();
       if (stat.type != FileSystemEntityType.file ||
-          !tasks.contains(task) ||
+          !restoring && !tasks.contains(task) ||
           task._operation != operation ||
           task.deleting ||
           !allowBusy && task.busy ||
@@ -1512,6 +1568,7 @@ class DownloadManager extends ChangeNotifier {
       }
     }
     final expectedSha256 = normalizeSha256(link.sha256);
+    await _waitForStartup();
     final existing = tasks
         .where(
           (t) =>
@@ -1629,6 +1686,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> importFile(File file, {String? platform}) async {
+    await _waitForStartup();
     final target = platform ?? runningDownloadPlatform;
     final kinds = switch (target) {
       'macOS' => ['dmg', 'zip', 'pkg'],
@@ -1667,6 +1725,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<DownloadTask> adoptAndroidApk(Map<Object?, Object?> entry) async {
+    await _waitForStartup();
     final id = entry['id'] as String;
     final path = entry['path'] as String;
     final file = File(path);
@@ -2222,9 +2281,11 @@ class DownloadManager extends ChangeNotifier {
           copies?.enabled == true &&
           task.platform == 'Android' &&
           task.kind == 'apk') {
-        await saveDownloadCopy(task);
+        // saveDownloadCopy marks the task and registers cancellation before
+        // its first await. SAF can now finish without holding a transfer slot.
+        unawaited(saveDownloadCopy(task));
       }
-      _emit();
+      if (!task.savingCopy) _emit();
     }
   }
 
@@ -2241,6 +2302,7 @@ class DownloadManager extends ChangeNotifier {
         task.isDerivedApk) {
       return;
     }
+    final target = service.treeUri;
     final token = CancelToken();
     _copyTokens[task.id] = token;
     task.savingCopy = true;
@@ -2253,7 +2315,12 @@ class DownloadManager extends ChangeNotifier {
           _pendingHistoryBackup != null) {
         throw const FormatException('下载记录尚未保存，请刷新后重试保存副本。');
       }
+      if (token.isCancelled) throw token.cancelError!;
       await foreground?.start(_foregroundProgress);
+      if (token.isCancelled) throw token.cancelError!;
+      if (target != service.treeUri) {
+        throw const FormatException('保存文件夹已更改，请重试保存副本。');
+      }
       final result = await service.save(
         id: task.id,
         path: task.filePath,
@@ -2731,6 +2798,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   void _emit() {
+    if (_disposed) return;
     notifyListeners();
     foreground?.update(_foregroundProgress);
     final previousWarning = historyWarning;
