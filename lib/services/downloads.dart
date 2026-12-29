@@ -178,10 +178,10 @@ class DownloadManager extends ChangeNotifier {
   static const maxBytes = 4 * 1024 * 1024 * 1024;
   File get _index => File(p.join(directory.path, 'tasks.json'));
 
-  Future<void> flushHistory() async {
-    await _restoring;
-    await _persistence;
-  }
+  // Restoration can enqueue a repaired snapshot. Otherwise return the exact
+  // write already in flight, without deferring the lookup to a later turn.
+  Future<void> flushHistory() =>
+      _restoring?.then((_) => _persistence) ?? _persistence;
 
   @override
   void dispose() {

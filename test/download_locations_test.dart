@@ -199,6 +199,48 @@ void main() {
     },
   );
 
+  test('an early flush waits for repairs queued by restoration', () async {
+    final pending = Completer<DownloadLocations>();
+    final writing = Completer<String>();
+    final saved = Completer<void>();
+    final downloads = DownloadManager(
+      legacy,
+      loadLocations: () => pending.future,
+      writeHistory: (snapshot) {
+        writing.complete(snapshot);
+        return saved.future;
+      },
+    );
+    managers.add(downloads);
+    await legacy.create(recursive: true);
+    final interrupted = DownloadTask(
+      id: 'interrupted',
+      appName: 'Interrupted',
+      url: 'https://example.com/app.apk',
+      filePath: p.join(legacy.path, 'interrupted', 'app.apk'),
+      kind: 'apk',
+      platform: 'Android',
+      createdAt: DateTime.utc(2026),
+      state: DownloadState.downloading,
+    );
+    await File(p.join(legacy.path, 'tasks.json'))
+        .writeAsString(jsonEncode([interrupted.toJson()]));
+    final restoring = downloads.restore();
+    var flushed = false;
+    final flush = downloads.flushHistory().then((_) => flushed = true);
+    try {
+      pending.complete(await load());
+      await restoring;
+      final snapshot = await writing.future.timeout(const Duration(seconds: 5));
+      expect((jsonDecode(snapshot) as List).single['state'], 'cancelled');
+      expect(flushed, isFalse);
+    } finally {
+      saved.complete();
+    }
+    await flush;
+    expect(flushed, isTrue);
+  });
+
   test(
     'unknown directory settings leave roots and history untouched',
     () async {
