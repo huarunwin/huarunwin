@@ -15,6 +15,23 @@ fvm flutter build macos --release
 fvm flutter build ios --simulator --no-codesign
 ```
 
+## Windows x64 的本地测试
+
+直接运行 `fvm flutter test` 也会编译桌面内核。若 BoringSSL 在 CMake 的编译探测阶段报 `MSB3491`，且失败路径指向很深的 `TryCompile` 目录，可复用打包脚本的短路径。先执行 `fvm flutter pub get --enforce-lockfile`，再从仓库根目录用 PowerShell 运行：
+
+```powershell
+@'
+import shutil, subprocess, sys
+sys.path.insert(0, 'tool/ci')
+from package_local import configure_workers, desktop_cache
+configure_workers(6)
+with desktop_cache('windows', 'amd64'):
+    subprocess.run([shutil.which('fvm'), 'flutter', 'test', '--no-pub'], check=True)
+'@ | python -
+```
+
+该配置仅用于 Concord，默认使用 `build/core`。如果仓库路径本身很长，可按下节设置 `HUARUNWIN_DESKTOP_CACHE`。运行时不要并行启动另一个使用同一检出的打包任务。
+
 ## 本地打包计时
 
 在各系统独立检出源码，准备下文所列的工具链，并在根目录执行 `fvm flutter pub get --enforce-lockfile`。使用 [本地计时脚本](../tool/ci/package_local.py) 调用发布流程的构建和校验步骤，使用 `-local.1` 版本和 debug 更新渠道，不发布。可用 `--number 2` 等参数区分多次构建。在同一检出目录内串行运行。

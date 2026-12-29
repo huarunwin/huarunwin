@@ -47,7 +47,7 @@ jobs:
       (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
       github.ref == 'refs/heads/dev' ||
       (github.ref_type == 'tag' && github.ref_name != 'pre')
-    runs-on: macos-15
+    runs-on: ${{ (vars.MACOS_HOSTED_FALLBACK == 'intel' || github.run_attempt > 1) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -99,7 +99,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            os: macos-15
+            os: ${{ (vars.MACOS_HOSTED_FALLBACK == 'intel' || github.run_attempt > 1) && 'macos-15-intel' || 'macos-15' }}
           - arch: amd64
             os: macos-15-intel
     defaults:

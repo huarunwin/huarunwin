@@ -8,16 +8,18 @@
 
 | 阶段 | 内容 | 代码 | 验收 |
 | --- | --- | --- | --- |
-| 一 | WebDAV、证书、网卡、代理归属与打包缺口 | 已实现 | WebDAV 新旧路径、内核 HTTP 与 SOCKS5 回环转发通过；系统代理和证书共存待验 |
-| 二 | 各端系统图标和入口 | 已实现 | GitHub 三种 APK、Windows 两架构、Linux x64、两种 Mac 资源已核对；Windows x64 已查看界面 |
-| 三 | 七种语言、权限指引、模块版本和文件导出 | 已实现 | Windows 中文桌面已核对常用页面，其余语言待实显 |
-| 四 | 发布检查、打包、安装和共存 | 已加入构建检查 | Windows x64 已覆盖安装，Linux x64 启动检查通过 |
+| 一 | WebDAV、证书、网卡、代理归属与打包缺口 | 已实现 | WebDAV 新旧路径、HTTP 与 SOCKS5 回环转发、Windows 内存及 GNOME 独立配置恢复通过；真实桌面与证书共存待验 |
+| 二 | 各端系统图标和入口 | 已实现 | GitHub 三种 APK、Windows 两架构、Linux x64、两种 Mac 资源已核对；Windows x64 及 Android 模拟器已查看界面 |
+| 三 | 七种语言、权限指引、模块版本和文件导出 | 已实现 | Windows 中文桌面已核对常用页面，Android 已核对宿主许可与模块来源；七种语言未逐项实显 |
+| 四 | 发布检查、打包、安装和共存 | 已加入构建检查 | Windows x64 与 Android x86_64 已覆盖安装，Android VPN 经过隔离节点转发；Linux x64 启动检查通过 |
 
 适配版本：[03489ab4](https://github.com/huarunwin/FlClash/commit/03489ab40ec0b52214b357b6e271c031f5431cb3)，基于上游 `3bd22c49`，Concord 和 Prism UI 未升级。主仓负责平台资源、声明与打包检查。详见[本次验证记录](verification.md#2026-12-29-代理品牌与共存)。
 
 首次本地构建（2026-12-29）：`0.11.0-local.73` 生成三种 Android APK、Windows x64 安装器与便携包、Linux x64 压缩包。该批仅验证构建。
 
 预发布验证（2026-12-29）：从 [Actions #73](https://github.com/huarunwin/huarunwin/actions/runs/52490182241) 下载 `0.11.0-pre.73` 并在 Windows x64 覆盖安装。Apple Silicon 在第六次分配到托管机后构建成功，[公开预发布](https://github.com/huarunwin/huarunwin/releases/tag/pre) 已更新到 `0.11.0-pre.73`，13 个附件齐全。详见[安装与界面验收](verification.md#2026-12-29-代理品牌发布验证)。
+
+候选包验证（2026-12-29）：从 [Actions #74](https://github.com/huarunwin/huarunwin/actions/runs/52526078524) 下载 `0.11.0-pre.74`，复测 Windows 安装器占用拦截、退出重试、回环工具与 Android 升级后节点保留，核对源码归档已剔除原预编译工具。详见[候选包升级与代理实测](verification.md#2026-12-29-候选包升级与代理实测)。
 
 ## 数据与系统资源
 
