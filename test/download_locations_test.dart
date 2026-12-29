@@ -13,13 +13,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _PackageAdapter implements HttpClientAdapter {
   int status = 500;
+  int requests = 0;
+  Completer<void>? pending;
+  final concurrent = Completer<void>();
 
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromBytes([1, 2, 3], status);
+  ) async {
+    if (++requests == 2) concurrent.complete();
+    await pending?.future;
+    return ResponseBody.fromBytes([1, 2, 3], status);
+  }
 
   @override
   void close({bool force = false}) {}
@@ -33,6 +40,17 @@ void main() {
   late SharedPreferences preferences;
   final locations = <DownloadLocations>[];
   final managers = <DownloadManager>[];
+  const app = CatalogApp(
+    id: 'fixture',
+    name: 'Fixture',
+    url: 'https://example.com/fixture',
+  );
+  const link = DownloadLink(
+    label: 'APK',
+    url: 'https://example.com/app.apk',
+    platform: 'Android',
+    kind: 'apk',
+  );
 
   Future<DownloadLocations> load({
     List<DownloadDirectoryOption>? options,
@@ -125,17 +143,6 @@ void main() {
         loadLocations: () => pending.future,
       );
       managers.add(downloads);
-      const app = CatalogApp(
-        id: 'fixture',
-        name: 'Fixture',
-        url: 'https://example.com/fixture',
-      );
-      const link = DownloadLink(
-        label: 'APK',
-        url: 'https://example.com/app.apk',
-        platform: 'Android',
-        kind: 'apk',
-      );
       final original = DownloadTask(
         id: 'initial',
         appName: app.name,
@@ -166,6 +173,108 @@ void main() {
       );
     },
   );
+
+  test(
+    'matching requests during startup share one new task and transfer',
+    () async {
+      final pending = Completer<DownloadLocations>();
+      final downloads = DownloadManager(
+        legacy,
+        loadLocations: () => pending.future,
+      );
+      managers.add(downloads);
+      final adapter = _PackageAdapter()..status = 200;
+      downloads.client.httpClientAdapter = adapter;
+      final restore = downloads.restore();
+      final first = downloads.download(app, link);
+      final second = downloads.download(app, link);
+      pending.complete(await load());
+      await restore;
+      final results = await Future.wait([first, second]);
+      await Future.wait(results.map((task) => finish(downloads, task)));
+      expect(results.last, same(results.first));
+      expect(results.first.state, DownloadState.downloaded);
+      expect(adapter.requests, 1);
+      expect(downloads.tasks, hasLength(1));
+      final index = File(p.join(legacy.path, 'tasks.json'));
+      expect(jsonDecode(await index.readAsString()), hasLength(1));
+    },
+  );
+
+  test('different packages still transfer concurrently', () async {
+    final downloads = manager(await load());
+    await downloads.restore();
+    final adapter = _PackageAdapter()
+      ..status = 200
+      ..pending = Completer<void>();
+    downloads.client.httpClientAdapter = adapter;
+    const other = DownloadLink(
+      label: 'APK',
+      url: 'https://example.com/other.apk',
+      platform: 'Android',
+      kind: 'apk',
+    );
+    final results = await Future.wait([
+      downloads.download(app, link),
+      downloads.download(app, other),
+    ]);
+    try {
+      expect(downloads.tasks, hasLength(2));
+      expect(results[0].id, isNot(results[1].id));
+      await adapter.concurrent.future.timeout(const Duration(seconds: 5));
+      expect(results.every((task) => task.busy), isTrue);
+    } finally {
+      adapter.pending!.complete();
+      await Future.wait(results.map((task) => finish(downloads, task)));
+    }
+    expect(
+      results.every((task) => task.state == DownloadState.downloaded),
+      isTrue,
+    );
+  });
+
+  test('simultaneous imports keep both files with the same name', () async {
+    final downloads = manager(await load());
+    await downloads.restore();
+    Future<File> input(String name) async {
+      final folder = await Directory(p.join(sandbox.path, name)).create();
+      return File(p.join(folder.path, 'fixture.apk')).writeAsString(name);
+    }
+
+    final files = await Future.wait([input('first'), input('second')]);
+    await Future.wait([
+      for (final file in files) downloads.importFile(file, platform: 'Android'),
+    ]);
+    await downloads.flushHistory();
+    final restored = manager(await load());
+    await restored.restore();
+    expect(restored.historyWarning, isNull);
+    expect(restored.tasks.map((task) => task.id).toSet(), hasLength(2));
+    final contents = await Future.wait([
+      for (final task in restored.tasks) File(task.filePath).readAsString(),
+    ]);
+    expect(contents, unorderedEquals(['first', 'second']));
+  });
+
+  test('a failed registration does not block the next request', () async {
+    final downloads = manager(await load());
+    await downloads.restore();
+    final adapter = _PackageAdapter()..status = 200;
+    downloads.client.httpClientAdapter = adapter;
+    await defaults.parent.create(recursive: true);
+    final collision = await File(defaults.path).writeAsString('fixture');
+    await expectLater(
+      downloads.download(app, link),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(downloads.tasks, isEmpty);
+    expect(adapter.requests, 0);
+    await collision.delete();
+    final retry = await downloads.download(app, link);
+    await finish(downloads, retry);
+    expect(retry.state, DownloadState.downloaded);
+    expect(adapter.requests, 1);
+  });
 
   test(
     'unavailable directory can be retried without rewriting the history',

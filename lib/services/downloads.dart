@@ -122,7 +122,7 @@ class DownloadManager extends ChangeNotifier {
     preferences: installationPreferences,
   );
   final Map<String, Future<void>> _running = {};
-  final _startingWindowsUpdates = <(String, String, String?, String?), Future<DownloadTask>>{};
+  final _startingDownloads = <Record, Future<DownloadTask>>{};
   final List<DownloadTask> tasks = [];
   List<DownloadEntry> get entries {
     final entries = <DownloadEntry>[
@@ -730,16 +730,7 @@ class DownloadManager extends ChangeNotifier {
         link.version == null) {
       throw const FormatException('请选择适用于 Windows 的更新安装器。');
     }
-    final key = (app.key, link.url, link.version, link.sha256);
-    return _startingWindowsUpdates.putIfAbsent(key, () async {
-      try {
-        final task = await _download(app.name, link, appKey: app.key, windowsUpdate: true);
-        unawaited(_openWindowsUpdateAfterTransfer(task));
-        return task;
-      } finally {
-        _startingWindowsUpdates.remove(key);
-      }
-    });
+    return _download(app.name, link, appKey: app.key, windowsUpdate: true);
   }
 
   Future<void> _openWindowsUpdateAfterTransfer(DownloadTask task) async {
@@ -864,6 +855,52 @@ class DownloadManager extends ChangeNotifier {
     bool windowsUpdate = false,
     AndroidSigningKey? resignKey,
     String? resignPackageName,
+  }) {
+    // Identical requests can both pass the history lookup before the first
+    // task directory is ready. Only coalesce until the task is registered.
+    final request = (
+      appKey: appKey,
+      fallbackName: appKey == null ? appName : null,
+      url: link.url,
+      platform: link.platform,
+      architecture: link.architecture,
+      kind: link.kind,
+      version: link.version,
+      sha256: normalizeSha256(link.sha256),
+      channel: selfUpdateChannel,
+      windowsUpdate: windowsUpdate,
+      keyId: resignKey?.id,
+      packageName: resignPackageName,
+    );
+    return _startingDownloads.putIfAbsent(request, () async {
+      try {
+        final task = await _prepareDownload(
+          appName,
+          link,
+          appKey: appKey,
+          selfUpdateChannel: selfUpdateChannel,
+          windowsUpdate: windowsUpdate,
+          resignKey: resignKey,
+          resignPackageName: resignPackageName,
+          expectedSha256: request.sha256,
+        );
+        if (windowsUpdate) unawaited(_openWindowsUpdateAfterTransfer(task));
+        return task;
+      } finally {
+        _startingDownloads.remove(request);
+      }
+    });
+  }
+
+  Future<DownloadTask> _prepareDownload(
+    String appName,
+    DownloadLink link, {
+    required String? appKey,
+    required String? selfUpdateChannel,
+    required bool windowsUpdate,
+    required AndroidSigningKey? resignKey,
+    required String? resignPackageName,
+    required String? expectedSha256,
   }) async {
     if (!link.isDownloadable || Uri.parse(link.url).scheme != 'https') {
       throw const FormatException('此入口需要在官方页面打开。');
@@ -878,7 +915,6 @@ class DownloadManager extends ChangeNotifier {
         throw FormatException(error ?? '修改包名需同时选择重签密钥。');
       }
     }
-    final expectedSha256 = normalizeSha256(link.sha256);
     await _waitForStartup();
     final existing = tasks
         .where(
@@ -909,7 +945,6 @@ class DownloadManager extends ChangeNotifier {
             await File(existing.filePath).exists())) {
       return existing;
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
     var fileName = p
         .basename(Uri.parse(link.url).path)
         .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -917,11 +952,9 @@ class DownloadManager extends ChangeNotifier {
         !fileName.toLowerCase().endsWith('.${link.kind}')) {
       fileName = '${fileName.isEmpty ? 'huarunwin' : fileName}.${link.kind}';
     }
-    final root = await locations?.prepareDirectory() ?? directory;
-    final folder = Directory(p.join(root.path, id));
-    await folder.create(recursive: true);
+    final folder = await _createTaskDirectory();
     final task = DownloadTask(
-      id: id,
+      id: p.basename(folder.path),
       appName: appName,
       appKey: appKey,
       selfUpdateChannel: selfUpdateChannel,
@@ -944,6 +977,15 @@ class DownloadManager extends ChangeNotifier {
     _emit();
     unawaited(_start(task));
     return task;
+  }
+
+  Future<Directory> _createTaskDirectory() async {
+    final root =
+        await locations?.prepareDirectory() ??
+        await directory.create(recursive: true);
+    // Concurrent downloads and imports can observe the same clock tick.
+    // Atomically reserve a unique directory before writing any files.
+    return root.createTemp('${DateTime.now().microsecondsSinceEpoch}-');
   }
 
   Future<void> retry(DownloadTask task) async {
@@ -1012,13 +1054,10 @@ class DownloadManager extends ChangeNotifier {
         '请选择 ${kinds.map((v) => v.toUpperCase()).join(' / ')} 安装包。',
       );
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final root = await locations?.prepareDirectory() ?? directory;
-    final folder = await Directory(p.join(root.path, id))
-        .create(recursive: true);
+    final folder = await _createTaskDirectory();
     final copied = await file.copy(p.join(folder.path, p.basename(file.path)));
     final task = DownloadTask(
-      id: id,
+      id: p.basename(folder.path),
       appName: p.basenameWithoutExtension(file.path),
       url: '',
       filePath: copied.path,
