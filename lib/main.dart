@@ -83,8 +83,36 @@ Future<void> main() async {
     preferences,
   );
   final legacyDownloads = Directory(p.join(support.path, 'downloads'));
-  DownloadLocations? downloadLocations;
-  if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+  final downloads = DownloadManager(
+    legacyDownloads,
+    installationPreferences: Platform.isWindows ? preferences : null,
+    loadLocations: Platform.isIOS
+        ? null
+        : () => _loadDownloadLocations(preferences, legacyDownloads),
+    copies: Platform.isAndroid ? AndroidDownloadCopies() : null,
+    github: github,
+    loadCatalogReleases: controller.repository.releases,
+    foreground: Platform.isAndroid ? AndroidDownloadForeground() : null,
+  );
+  runApp(
+    HuarunApp(
+      controller: controller,
+      downloads: downloads,
+      proxyDashboard: createProxyTab(),
+      onReady: (context) =>
+          checkAppUpdate(context, manager: downloads, silent: true),
+    ),
+  );
+  unawaited(downloads.restore());
+  unawaited(controller.load());
+  await showMacWindowAfterFirstFrame();
+}
+
+Future<DownloadLocations> _loadDownloadLocations(
+  SharedPreferences preferences,
+  Directory legacyDownloads,
+) async {
+  if (!Platform.isAndroid) {
     Directory? systemDownloads;
     try {
       systemDownloads = await getDownloadsDirectory();
@@ -97,14 +125,14 @@ Future<void> main() async {
     if (systemDownloads == null && userHome != null && p.isAbsolute(userHome)) {
       systemDownloads = Directory(p.join(userHome, 'Downloads'));
     }
-    downloadLocations = await DownloadLocations.load(
+    return DownloadLocations.load(
       preferences: preferences,
       legacyDirectory: legacyDownloads,
       defaultDirectory: systemDownloads == null
           ? legacyDownloads
           : Directory(p.join(systemDownloads.path, 'HuaRunWin Downloads')),
     );
-  } else if (Platform.isAndroid) {
+  } else {
     Directory? external;
     try {
       external = await getExternalStorageDirectory();
@@ -118,7 +146,7 @@ Future<void> main() async {
         Directory(p.join(external.path, 'downloads')),
       ],
     ]);
-    downloadLocations = await DownloadLocations.load(
+    return DownloadLocations.load(
       preferences: preferences,
       legacyDirectory: legacyDownloads,
       defaultDirectory: externalDirectory ?? legacyDownloads,
@@ -129,29 +157,6 @@ Future<void> main() async {
       ],
     );
   }
-  final downloadCopies = Platform.isAndroid ? AndroidDownloadCopies() : null;
-  await downloadCopies?.refresh(validate: false);
-  final downloads = DownloadManager(
-    legacyDownloads,
-    installationPreferences: Platform.isWindows ? preferences : null,
-    locations: downloadLocations,
-    copies: downloadCopies,
-    github: github,
-    loadCatalogReleases: controller.repository.releases,
-    foreground: Platform.isAndroid ? AndroidDownloadForeground() : null,
-  );
-  await downloads.restore();
-  runApp(
-    HuarunApp(
-      controller: controller,
-      downloads: downloads,
-      proxyDashboard: createProxyTab(),
-      onReady: (context) =>
-          checkAppUpdate(context, manager: downloads, silent: true),
-    ),
-  );
-  controller.load();
-  await showMacWindowAfterFirstFrame();
 }
 
 class HuarunApp extends StatefulWidget {

@@ -13,7 +13,9 @@ import 'package:huarunwin/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class RefreshableDownloads extends DownloadManager {
+import 'widget_downloads.dart';
+
+class RefreshableDownloads extends WidgetDownloads {
   RefreshableDownloads() : super(Directory.systemTemp);
   int refreshCalls = 0;
   Completer<void>? pending;

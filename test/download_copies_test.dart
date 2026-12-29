@@ -9,6 +9,7 @@ import 'package:huarunwin/services/download_copies.dart';
 import 'package:huarunwin/services/downloads.dart';
 
 import 'downloads_test.dart' show PackageAdapter;
+import 'downloads_reliability_test.dart' show until;
 
 class _Copies extends AndroidDownloadCopies {
   _Copies(this.destination) {
@@ -134,6 +135,88 @@ void main() {
       expect(restored.copyError, contains('中断'));
       expect(restored.state, DownloadState.downloaded);
       expect(restored.canInstallOn('Android'), isTrue);
+    },
+  );
+
+  test(
+    'switching folders during a pending save never redirects the copy',
+    () async {
+      final saving = manager.saveDownloadCopy(task);
+      expect(task.savingCopy, isTrue);
+      copies.treeUri = 'content://fixture/tree/other';
+      await saving;
+      expect(copies.calls, 0);
+      expect(task.copyError, contains('文件夹已更改'));
+      expect(task.canInstallOn('Android'), isTrue);
+      await manager.saveDownloadCopy(task);
+      expect(copies.calls, 1);
+      expect(task.copyError, isNull);
+    },
+  );
+
+  test('disposing the manager cancels an outstanding copy safely', () async {
+    final other = DownloadManager(manager.directory, copies: copies);
+    other.tasks.add(task);
+    copies.pending = Completer<void>();
+    final saving = other.saveDownloadCopy(task);
+    await copies.entered.future;
+    other.dispose();
+    await saving;
+    other.client.close(force: true);
+    other.macResolver.client.close(force: true);
+    expect(task.savingCopy, isFalse);
+    expect(task.copyError, contains('取消'));
+    expect(await copies.destination.exists(), isFalse);
+  });
+
+  test(
+    'slow copies release every transfer slot and remain cancellable',
+    () async {
+      copies.pending = Completer<void>();
+      var requests = 0;
+      manager.client.httpClientAdapter = PackageAdapter(() {
+        requests++;
+        return ResponseBody.fromBytes(
+          [1, 2, 3],
+          200,
+          headers: {
+            Headers.contentLengthHeader: ['3'],
+            Headers.contentTypeHeader: ['application/octet-stream'],
+          },
+        );
+      });
+      final jobs = <DownloadTask>[];
+      try {
+        for (var i = 0; i <= manager.maxConcurrentDownloads; i++) {
+          jobs.add(
+            await manager.download(
+              const CatalogApp(
+                id: 'app',
+                name: 'App',
+                url: 'https://example.com/',
+              ),
+              DownloadLink(
+                url: 'https://example.com/app-$i.apk',
+                label: 'APK',
+                platform: 'Android',
+                kind: 'apk',
+              ),
+            ),
+          );
+        }
+        await until(() => copies.calls == jobs.length);
+        expect(requests, jobs.length);
+        expect(jobs.every((job) => job.savingCopy && !job.busy), isTrue);
+        await expectLater(manager.remove(jobs.first), throwsStateError);
+      } finally {
+        for (final job in jobs) {
+          manager.cancelDownloadCopy(job);
+          if (job.busy) manager.cancel(job);
+        }
+        await until(() => jobs.every((job) => !job.busy && !job.savingCopy));
+      }
+      expect(jobs.every((job) => job.copyError!.contains('取消')), isTrue);
+      expect(jobs.every((job) => job.canInstallOn('Android')), isTrue);
     },
   );
 
