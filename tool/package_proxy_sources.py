@@ -15,6 +15,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+from urllib.error import HTTPError
 
 from build_proxy_android import CA_BUNDLE, OUTPUT, RUST, TARGETS, digest, download_verified, sources
 from ci.check_flclash import CONCORD, FORK, JNI, PRISM, ROOT, verify_build_inputs
@@ -94,6 +95,17 @@ def flclash_source(cache: Path, commit: str) -> Path:
     return output
 
 
+def gson_source(cache: Path) -> Path:
+    path = f"maven2/com/google/code/gson/gson/2.14.0/{GSON}"
+    try:
+        return download_verified(cache / GSON, f"https://repo.maven.apache.org/{path}", GSON_SHA)
+    except HTTPError as error:
+        if error.code != 429:
+            raise
+        print("Maven Central rate limited the Gson source request; trying Google's mirror.")
+        return download_verified(cache / GSON, f"https://maven-central.storage-download.googleapis.com/{path}", GSON_SHA)
+
+
 def package(cache: Path, output: Path):
     commit = verify_build_inputs()
     core = sources(cache)
@@ -107,8 +119,7 @@ def package(cache: Path, output: Path):
         f"prism_ui-{PRISM}.tar.gz": download_verified(
             cache / f"prism_ui-{PRISM}.tar.gz",
             f"https://codeload.github.com/chen08209/prism_ui/tar.gz/{PRISM}", PRISM_SHA),
-        GSON: download_verified(cache / GSON,
-            f"https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.14.0/{GSON}", GSON_SHA),
+        GSON: gson_source(cache),
     }
     licenses = {}
     for directory in (core, JNI, FORK / "plugins/native/rust", FORK / "services/helper"):
