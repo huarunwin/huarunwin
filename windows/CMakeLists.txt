@@ -51,6 +51,8 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
+add_subdirectory("loopback")
+add_dependencies(${BINARY_NAME} HuarunWinLoopback)
 
 
 # Generated plugin build rules, which manage building the plugins and adding
@@ -115,5 +117,5 @@ include(InstallRequiredSystemLibraries)
 if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
   install(FILES ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 endif()
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/FlClash/windows/EnableLoopback.exe"
-  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+install(TARGETS HuarunWinLoopback RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)

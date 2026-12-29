@@ -52,7 +52,9 @@ macOS 的 `CFBundleShortVersionString` 保持纯数字。构建阶段从与 Dart
 
 macOS 新构建使用 `华润赢.app`，应用身份仍为 `win.huarun.huarunwin`。自身更新按当前运行应用的实际路径替换，因此旧安装若为 `HuarunWin.app`，更新后仍保留该文件名；改名不附带安装路径迁移。
 
-Windows ZIP 应包含唯一的 `huarunwin.exe`、`flutter_windows.dll` 和 `data/flutter_assets`，可带同目录插件 DLL；只替换主程序、DLL 与 data，在程序同卷目录保存旧文件备份，失败尝试恢复。程序版本资源的 `CompanyName` 为 `win.huarun`，`InternalName`／`ProductName` 为 `huarunwin`，`ProductVersion`（忽略 `+` 构建元数据）须匹配完整目标版本。EXE 使用 Inno Setup 安装器，版本资源字段仅去掉编译器填充的尾部 ASCII 空格后，厂商、产品名及完整文本版本仍须精确匹配；安装器身份另以 `OriginalFilename: huarunwin-setup.exe` 和 `FileDescription: HuarunWin Setup` 核对，不将 Inno 的内部名称当作主程序名称。便携 ZIP 中的主程序继续严格检查 `InternalName: huarunwin`。MSI 要求 `ProductName: huarunwin`、`Manufacturer: win.huarun`；MSIX 要求身份 `win.huarun.huarunwin`，系统包的数字版本须匹配目标基础版本。当前程序已有有效 Authenticode 签名时，新包须有效且证书指纹相同。便携构建发布完整 ZIP，不用单个裸 EXE 替代运行目录；安装器交接成功仅记为结果未确认。当前脚本通过 Windows 自带的 Windows PowerShell 运行，写出 UTF-8 BOM 保留中文脚本编码。
+从旧版首次升级：更新由当前运行版本的脚本完成，`0.11.0-pre.73` 及之前版本的 ZIP 更新脚本只替换主程序、DLL 与 data。首次升级请优先使用安装版，或先完整退出再将便携 ZIP 解压到新目录。带占用检查的新版安装器若发现目标目录下主程序或内核仍在使用，会在写入前提示从托盘退出后重试；静默安装此时返回 7。程序内更新仍会等待父进程退出。
+
+Windows ZIP 应包含唯一的 `huarunwin.exe`、`flutter_windows.dll` 和 `data/flutter_assets`，可带同目录插件 DLL；新版更新脚本只替换主程序、DLL、data、代理内核、代理助手、内核清单，以及随包提供的回环工具和 `LICENSE.txt`，不按清单扩展可执行文件范围。目标版本从 0.11.0 起，退出前必须找到 `FlClashCore.exe`、`HuarunWinProxyHelper.exe`、`concord_tsnet.dll`、`manifest.json` 和 `EnableLoopback.exe`，并核对内核 SHA-256 与清单一致，回环工具须具备华润赢内部标识（资源字段不代替签名验证）。所有这些文件在程序同卷目录保存旧文件备份，失败尝试恢复。程序版本资源的 `CompanyName` 为 `win.huarun`，`InternalName`／`ProductName` 为 `huarunwin`，`ProductVersion`（忽略 `+` 构建元数据）须匹配完整目标版本。EXE 使用 Inno Setup 安装器，版本资源字段仅去掉编译器填充的尾部 ASCII 空格后，厂商、产品名及完整文本版本仍须精确匹配；安装器身份另以 `OriginalFilename: huarunwin-setup.exe` 和 `FileDescription: HuarunWin Setup` 核对，不将 Inno 的内部名称当作主程序名称。便携 ZIP 中的主程序继续严格检查 `InternalName: huarunwin`。MSI 要求 `ProductName: huarunwin`、`Manufacturer: win.huarun`；MSIX 要求身份 `win.huarun.huarunwin`，系统包的数字版本须匹配目标基础版本。当前程序已有有效 Authenticode 签名时，新包须有效且证书指纹相同。便携构建发布完整 ZIP，不用单个裸 EXE 替代运行目录；安装器交接成功仅记为结果未确认。当前脚本通过 Windows 自带的 Windows PowerShell 运行，写出 UTF-8 BOM 保留中文脚本编码。
 
 Linux 系统包需要本机相应的 `dpkg-deb`／`rpm`／`bsdtar` 读取身份，随后按 Komi Store 顺序尝试发行版包管理器的 `pkexec` 安装，失败后打开终端回退；系统包安装仍保留权限确认，不把交接结果当作已安装。AppImage 备份原文件并在原目录原子替换；目录不可写或当前客户端不是 AppImage 启动时明确失败，不猜测其他安装路径。AppImage 的来源身份依赖受信任 Hub／发布页提供的摘要，不声称 ELF 标记本身能证明应用身份。
 
@@ -95,7 +97,7 @@ Windows 原生 ZIP 更新验收（需 Visual Studio C++ 桌面工具）：
 python tool/check_windows_self_update.py
 ```
 
-脚本编译无窗口的自制程序，用 Windows 自带的 Windows PowerShell 执行生产更新脚本，检查退出前不替换、正常替换与重启、取消、摘要／版本／结构／路径拒绝，以及目录子文件和运行库占用后的保留与回滚。测试进程结束后清理，夹具、备份和报告保留在忽略的 `build/windows-self-update-qa/` 唯一目录；不替换已安装客户端、不安装第三方软件、不更改 Hub，也不验证 Authenticode 证书升级或 EXE／MSI／MSIX 自更新。
+脚本编译无窗口的自制程序，用 Windows 自带的 Windows PowerShell 执行生产更新脚本，检查退出前不替换、正常替换与重启、取消、摘要／版本／结构／路径拒绝，缺少助手或清单、内核摘要不匹配、额外 EXE 不进入替换范围，以及目录子文件、清单和运行库占用后的保留与回滚。测试进程结束后清理，夹具、备份和报告保留在忽略的 `build/windows-self-update-qa/` 唯一目录；不替换已安装客户端、不安装第三方软件、不更改 Hub，也不验证 Authenticode 证书升级或 EXE／MSI／MSIX 自更新。
 
 Android 原生校验可用独立测试包名运行，避免覆盖现有客户端。在已连接的测试设备上执行：
 

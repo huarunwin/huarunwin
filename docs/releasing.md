@@ -19,7 +19,7 @@
 
 2026-12-27 起，检查和桌面打包任务使用固定提交的 `actions/setup-go` 预装 Go 1.27.3，与 Concord 的 tsnet 构建要求一致。Windows 的[原生工具准备脚本](../tool/ci/setup_windows_core.ps1)参照 [FlClash 固定版本工作流](https://github.com/huarunwin/FlClash/blob/0e55bcd24ecb4d084a5810789e67f5450cc9a30b/.github/workflows/build.yaml)（GPL-3.0-only）配置工具链。x64 使用 GCC 和 NASM，ARM64 校验并解压 [LLVM-MinGW 20261104](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104) 供 cgo 编译使用，bindgen 使用系统 LLVM。仅将嵌入的 Concord 的 Cargo 产物放入 runner 临时目录的 `core` 下，避免 BoringSSL 的 CMake 工程路径过长。工具链本身不随安装包分发。
 
-桌面打包自 2026-12-27 起纳入嵌入版 Concord、平台动态库和适用的助手。Windows 和 Linux 通过构建清单校验内核，Windows 安装版和便携包均需保留同一份清单。Windows 随固定版本 FlClash 保留 `windows/EnableLoopback.exe` 原件，独立校验 SHA-256。该 .NET 工具的再分发许可仍待正式发布前核实。代理助手的 Cargo 依赖纳入对应源码归档。
+桌面打包自 2026-12-27 起纳入嵌入版 Concord、平台动态库和适用的助手。Windows 和 Linux 通过构建清单校验内核，Windows 安装版和便携包均需保留同一份清单。从 `pre.73` 后的构建起，Windows 由 [windows/loopback](../windows/loopback) 为每个目标架构编译华润赢回环工具。入口仍使用 `EnableLoopback.exe`，打包校验 PE 架构与内部名称 `HuarunWinLoopback`。发行源码包排除 Fork 中同名预编译文件，客户端源码含新实现。历史版本见[来源核查](verification.md#2026-12-29-windows-升级与发布准备)。代理助手的 Cargo 依赖纳入对应源码归档。
 
 Windows 托管回退参照 [FlClash 的构建矩阵](https://github.com/chen08209/FlClash/blob/main/.github/workflows/build.yaml)，分别使用 `windows-2022`（x64）与 `windows-11-arm`（ARM64），独立实现打包脚本，不复用代理服务或强制结束进程的安装逻辑。两种架构均通过 Flutter Action 读取 `.fvmrc`。x64 使用 `stable` 安装通道；若托管镜像[缺少 unzip](https://github.com/subosito/flutter-action/issues/408)，仅在该任务的临时目录提供兼容命令，使用 Windows 自带的 `tar.exe` 解压固定 Action 请求的 SDK ZIP，不在线安装额外工具。ARM64 因 stable 缺少原生主机 SDK 压缩包，参照 FlClash 使用 `master` 安装通道克隆 Flutter 后检出 `.fvmrc` 指定的精确 tag，由该 SDK 获取原生 ARM64 Dart；不跟随 master 最新提交。CI 不再下载 FVM 或维护其架构、入口与摘要配置。Windows Python 开启 UTF-8 模式以保存中文日志。PR 编译两种架构的 Debug 应用，dev／tag 构建 release 模式的完整运行目录。
 

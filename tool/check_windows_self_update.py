@@ -58,8 +58,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 ''', encoding="utf-8")
     (work / "fixture.rc").write_text(r'''#include <windows.h>
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,11,0,0
+PRODUCTVERSION 0,11,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -69,10 +69,10 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "win.huarun\0"
    VALUE "FileDescription", "huarunwin\0"
-   VALUE "FileVersion", "0.1.0\0"
+   VALUE "FileVersion", "0.11.0\0"
    VALUE "InternalName", "huarunwin\0"
    VALUE "ProductName", "huarunwin\0"
-   VALUE "ProductVersion", "0.1.0\0"
+   VALUE "ProductVersion", "0.11.0\0"
   END
  END
  BLOCK "VarFileInfo"
@@ -81,11 +81,18 @@ BEGIN
  END
 END
 ''', encoding="utf-8")
+    (work / "loopback.rc").write_text(
+        (work / "fixture.rc").read_text(encoding="utf-8").replace(
+            '"InternalName", "huarunwin', '"InternalName", "HuarunWinLoopback'),
+        encoding="utf-8")
     (work / "compile.cmd").write_text(
         f'@echo off\ncall "{vcvars}" >nul\nif errorlevel 1 exit /b 1\n'
         f'cd /d "{work}"\nrc /nologo fixture.rc\nif errorlevel 1 exit /b 1\n'
         'cl /nologo /utf-8 /EHsc fixture.cpp fixture.res /link '
-        '/SUBSYSTEM:WINDOWS /OUT:huarunwin.exe\n', encoding="utf-8")
+        '/SUBSYSTEM:WINDOWS /OUT:huarunwin.exe\nif errorlevel 1 exit /b 1\n'
+        'rc /nologo loopback.rc\nif errorlevel 1 exit /b 1\n'
+        'link /nologo fixture.obj loopback.res /SUBSYSTEM:WINDOWS /OUT:EnableLoopback.exe\n',
+        encoding="utf-8")
     subprocess.run(["cmd.exe", "/d", "/c", str(work / "compile.cmd")],
                    check=True, creationflags=hidden, timeout=120)
     script = work / "update.ps1"
@@ -93,12 +100,15 @@ END
                       encoding="utf-8-sig")
     results = []
 
-    def case(name, *, cancel=False, bad_digest=False, version="0.1.0",
-             malformed=False, lock=None, traversal=False):
+    def case(name, *, cancel=False, bad_digest=False, version="0.11.0",
+             malformed=False, lock=None, traversal=False, missing=None, bad_core=False,
+             wrong_tool=False):
         target = work / name
         current, incoming, job = (target / part for part in ("current", "incoming", "job"))
         for folder in (current, incoming, job):
             folder.mkdir(parents=True)
+        components = ("FlClashCore.exe", "HuarunWinProxyHelper.exe", "concord_tsnet.dll",
+                      "LICENSE.txt")
         for folder in (current, incoming):
             shutil.copy2(work / "huarunwin.exe", folder / "huarunwin.exe")
             (folder / "data/flutter_assets").mkdir(parents=True)
@@ -106,6 +116,20 @@ END
                 (folder / "data/flutter_assets" / filename).write_text(
                     "old" if folder == current else "new", encoding="utf-8")
             (folder / "flutter_windows.dll").write_bytes(b"fixture-only")
+            for component in components:
+                (folder / component).write_bytes(b"old" if folder == current else b"new")
+            (folder / "manifest.json").write_text(json.dumps({
+                "coreSha256": sha256(folder / "FlClashCore.exe"),
+                "files": [*components, "unrelated.exe"],
+            }), encoding="utf-8")
+        (current / "EnableLoopback.exe").write_bytes(b"old tool")
+        shutil.copy2(work / ("huarunwin.exe" if wrong_tool else "EnableLoopback.exe"),
+                     incoming / "EnableLoopback.exe")
+        (incoming / "unrelated.exe").write_bytes(b"not part of the update")
+        if missing:
+            (incoming / missing).unlink()
+        if bad_core:
+            (incoming / "FlClashCore.exe").write_bytes(b"wrong core")
         if malformed:
             (incoming / "flutter_windows.dll").unlink()
         package = target / "update.zip"
@@ -122,7 +146,17 @@ END
         ], creationflags=hidden)
         updater = locker = None
 
+        def assert_components(folder, expected):
+            tool = (folder / "EnableLoopback.exe").read_bytes()
+            assert tool == (b"old tool" if expected == b"old" else (work / "EnableLoopback.exe").read_bytes())
+            for component in components:
+                assert (folder / component).read_bytes() == expected
+            manifest = json.loads((folder / "manifest.json").read_text())
+            assert manifest["coreSha256"] == sha256(folder / "FlClashCore.exe")
+            assert not (folder / "unrelated.exe").exists()
+
         def assert_old():
+            assert_components(current, b"old")
             for filename in ("marker.txt", "a-must-stay.txt"):
                 assert (current / "data/flutter_assets" / filename).read_text() == "old"
             assert sha256(current / "huarunwin.exe") == sha256(work / "huarunwin.exe")
@@ -136,7 +170,8 @@ END
             ], creationflags=hidden, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             wait_for(lambda: (job / "ready").exists() or updater.poll() is not None,
                      f"{name} preparation")
-            rejected = bad_digest or malformed or version != "0.1.0" or traversal
+            rejected = (bad_digest or malformed or version != "0.11.0" or traversal
+                        or missing or bad_core or wrong_tool)
             if rejected:
                 updater.communicate(timeout=10)
                 assert updater.returncode != 0, "Invalid package was accepted"
@@ -189,6 +224,8 @@ END
                 assert (current / "data/flutter_assets/marker.txt").read_text() == "new"
                 wait_for(lambda: (current / "restarted.txt").exists(), "new client restart")
                 backup = Path((job / "backup-path").read_text())
+                assert_components(current, b"new")
+                assert_components(backup, b"old")
                 assert (backup / "data/flutter_assets/marker.txt").read_text() == "old"
             results.append({"case": name, "outcome": "passed"})
         finally:
@@ -201,7 +238,12 @@ END
         case("success")
         case("cancel", cancel=True)
         case("digest", bad_digest=True)
-        case("version", version="0.2.0")
+        case("version", version="0.12.0")
+        case("missing-helper", missing="HuarunWinProxyHelper.exe")
+        case("wrong-loopback-tool", wrong_tool=True)
+        case("missing-manifest", missing="manifest.json")
+        case("core-mismatch", bad_core=True)
+        case("locked-manifest-rollback", lock="manifest.json")
         case("incomplete", malformed=True)
         case("traversal", traversal=True)
         case("locked-directory", lock="data/flutter_assets/marker.txt")

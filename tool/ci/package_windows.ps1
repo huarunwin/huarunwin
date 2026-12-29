@@ -54,8 +54,8 @@ if ($CrossArm64) {
 }
 
 $bundle = Join-Path $PWD "build/windows/$target/runner/Release"
-$proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'manifest.json')
-foreach ($required in $proxyFiles + @('EnableLoopback.exe', 'huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
+$proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'manifest.json', 'EnableLoopback.exe')
+foreach ($required in $proxyFiles + @('huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
   if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) { throw "Missing Flutter bundle entry: $required" }
 }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -153,12 +153,10 @@ Get-ChildItem -LiteralPath $stage -File | Where-Object { $_.Extension -in @('.ex
       }
     }
   }
-# The upstream .NET utility is a fixed managed PE32 assembly shared by both architectures.
-$loopback = Join-Path $bundle 'EnableLoopback.exe'
-if ((Get-FileHash -LiteralPath $loopback -Algorithm SHA256).Hash -ne '0ccf6f4b2f6e89ddb50b3075fd6b604ef7c0d6b13ce377781d898dcd8f9c91d7') {
-  throw 'Unexpected EnableLoopback.exe revision'
+$loopback = (Get-Item -LiteralPath (Join-Path $stage 'EnableLoopback.exe')).VersionInfo
+if ($loopback.InternalName -ne 'HuarunWinLoopback' -or $loopback.CompanyName -ne 'win.huarun') {
+  throw 'Expected the native HuarunWin loopback utility'
 }
-Copy-Item -LiteralPath $loopback -Destination $stage
 if ($CrossArm64) {
   python tool/ci/check_arm64.py windows $stage
   if ($LASTEXITCODE) { throw 'Windows ARM64 payload verification failed' }

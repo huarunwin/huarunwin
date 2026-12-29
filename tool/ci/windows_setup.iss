@@ -48,3 +48,36 @@ Name: "{autodesktop}\华润赢"; Filename: "{app}\huarunwin.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\huarunwin.exe"; Description: "{cm:LaunchProgram,华润赢}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function OpenExistingFile(Name: string; Access, Sharing: DWORD;
+  Security: THandle; Disposition, Flags: DWORD; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseFileHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InUse(const Name: string): Boolean;
+var
+  Handle: THandle;
+  ErrorCode: Integer;
+begin
+  { Probe write access without modifying the file. Unlike a process-name
+    check, this only matches binaries in the chosen installation directory. }
+  Handle := OpenExistingFile(ExpandConstant('{app}\') + Name, $40000000, 7, 0, 3, 0, 0);
+  if Longint(Handle) <> -1 then begin
+    CloseFileHandle(Handle);
+    Result := False;
+    Exit;
+  end;
+  ErrorCode := DLLGetLastError;
+  Result := (ErrorCode = 32) or (ErrorCode = 33) or (ErrorCode = 1224);
+  if Result then Log(Format('Update blocked: %s is in use (%d)', [Name, ErrorCode]));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+begin
+  Result := '';
+  { Avoid a partial Restart Manager shutdown of the client and its core. }
+  if InUse('huarunwin.exe') or InUse('FlClashCore.exe') then
+    Result := '华润赢仍在运行。请先在任务栏通知区域右键点击华润赢图标，选择“退出”，然后重试安装。';
+end;

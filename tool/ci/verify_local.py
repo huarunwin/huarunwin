@@ -28,7 +28,7 @@ def check_desktop(packages, stem, arch):
             raise ValueError(f"Unexpected Dart snapshot architecture: {name} must be {arch}")
 
     with zipfile.ZipFile(packages / f"{stem}-windows-{arch}.zip") as archive:
-        required = {"huarunwin.exe", "HuarunWinProxyHelper.exe", "concord_tsnet.dll",
+        required = {"huarunwin.exe", "HuarunWinProxyHelper.exe", "EnableLoopback.exe", "concord_tsnet.dll",
                     "flutter_windows.dll", "data/app.so"}
         if not required.issubset(archive.namelist()) or archive.testzip() is not None:
             raise ValueError("Incomplete or corrupt Windows portable ZIP")

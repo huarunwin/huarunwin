@@ -22,7 +22,7 @@ def check(platform, bundle):
                     "lib/libnative.so", "lib/libsqlite3.so")}
         binaries.update(bundle.glob("lib/*.so*"))
     elif platform == "windows":
-        # package_windows.ps1 also checks each PE file and the managed utility.
+        # package_windows.ps1 checks every PE file, including the native loopback tool.
         core = "FlClashCore.exe"
         binaries = {bundle / "data/app.so"}
         for name in ("native.dll", "sqlite3.dll", "concord_tsnet.dll", "flutter_windows.dll"):

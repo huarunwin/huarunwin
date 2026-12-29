@@ -9,7 +9,7 @@
 | 阶段 | 内容 | 代码 | 验收 |
 | --- | --- | --- | --- |
 | 一 | WebDAV、证书、网卡、代理归属与打包缺口 | 已实现 | WebDAV 新旧路径、内核 HTTP 与 SOCKS5 回环转发通过；系统代理和证书共存待验 |
-| 二 | 各端系统图标和入口 | 已实现 | GitHub 三种 APK、Windows 两架构、Linux x64、Intel Mac 资源已核对；Windows x64 已查看界面 |
+| 二 | 各端系统图标和入口 | 已实现 | GitHub 三种 APK、Windows 两架构、Linux x64、两种 Mac 资源已核对；Windows x64 已查看界面 |
 | 三 | 七种语言、权限指引、模块版本和文件导出 | 已实现 | Windows 中文桌面已核对常用页面，其余语言待实显 |
 | 四 | 发布检查、打包、安装和共存 | 已加入构建检查 | Windows x64 已覆盖安装，Linux x64 启动检查通过 |
 
@@ -17,7 +17,7 @@
 
 首次本地构建（2026-12-29）：`0.11.0-local.73` 生成三种 Android APK、Windows x64 安装器与便携包、Linux x64 压缩包。该批仅验证构建。
 
-预发布验证（2026-12-29）：从 [Actions #73](https://github.com/huarunwin/huarunwin/actions/runs/52490182241) 下载 `0.11.0-pre.73` 并在 Windows x64 覆盖安装。记录时 Apple Silicon 仍在等待托管机，公开 `pre` 保持 `0.11.0-pre.72`。详见[安装与界面验收](verification.md#2026-12-29-代理品牌发布验证)。
+预发布验证（2026-12-29）：从 [Actions #73](https://github.com/huarunwin/huarunwin/actions/runs/52490182241) 下载 `0.11.0-pre.73` 并在 Windows x64 覆盖安装。Apple Silicon 在第六次分配到托管机后构建成功，[公开预发布](https://github.com/huarunwin/huarunwin/releases/tag/pre) 已更新到 `0.11.0-pre.73`，13 个附件齐全。详见[安装与界面验收](verification.md#2026-12-29-代理品牌发布验证)。
 
 ## 数据与系统资源
 

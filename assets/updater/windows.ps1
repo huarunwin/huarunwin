@@ -100,10 +100,31 @@ try {
     CheckExe $incoming.FullName
     if (-not (Test-Path -LiteralPath (Join-Path $incoming.DirectoryName 'data\flutter_assets')) -or
         -not (Test-Path -LiteralPath (Join-Path $incoming.DirectoryName 'flutter_windows.dll'))) { throw 'Flutter 更新包不完整。' }
+    # Keep the core and its manifest in the app's rollback journal. Never
+    # use file names from the incoming manifest to choose executables.
+    $proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'concord_tsnet.dll', 'manifest.json', 'EnableLoopback.exe')
+    if ([version]($Version -split '-')[0] -ge [version]'0.11.0') {
+      foreach ($file in $proxyFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $incoming.DirectoryName $file) -PathType Leaf)) {
+          throw '更新包缺少代理组件，请重新下载完整安装包。'
+        }
+      }
+      $loopback = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $incoming.DirectoryName 'EnableLoopback.exe'))
+      if ($loopback.InternalName -ne 'HuarunWinLoopback' -or $loopback.CompanyName -ne 'win.huarun') {
+        throw '更新包未包含华润赢回环豁免工具。'
+      }
+      $manifest = Get-Content -LiteralPath (Join-Path $incoming.DirectoryName 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+      $coreHash = (Get-FileHash -LiteralPath (Join-Path $incoming.DirectoryName 'FlClashCore.exe') -Algorithm SHA256).Hash
+      if ($manifest.coreSha256 -isnot [string] -or $manifest.coreSha256 -ne $coreHash) {
+        throw '代理内核与更新清单不匹配。'
+      }
+    }
     $prepared = Join-Path $currentRoot ('.huarun-update-' + [Guid]::NewGuid().ToString())
     New-Item -ItemType Directory -Path $prepared | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath $incoming.DirectoryName) {
-      if ($item.Name -eq $name -or $item.Name -eq 'data' -or $item.Extension -eq '.dll') {
+      if (($item.PSIsContainer -and $item.Name -eq 'data') -or
+          (-not $item.PSIsContainer -and ($item.Name -eq $name -or $item.Extension -eq '.dll' -or
+           $item.Name -in $proxyFiles -or $item.Name -eq 'LICENSE.txt'))) {
         Copy-Item -LiteralPath $item.FullName -Destination $prepared -Recurse
       }
     }

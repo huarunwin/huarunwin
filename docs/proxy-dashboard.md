@@ -86,7 +86,7 @@ Android 使用 Fork 原有的 Application、Riverpod、Drift、Prism UI 和平�
 
 2026-12-27 Android 内核构建及对应源码打包直接使用固定 Fork 中的 JNI。主仓已移除重复文件，统一核对 Concord、Prism UI 版本和许可。后续按[维护策略](flclash-adaptation.md#维护策略)审核上游正式版，保持现有 Fork 与内核版本。实际构建范围见[验证记录](verification.md)。
 
-2026-12-27 桌面端接入同一嵌入接口，启动时创建一次桌面会话。Fork 管理 Concord 子进程、托盘、快捷键、系统代理与虚拟网卡。宿主保留窗口和首次显示逻辑。Windows、Linux 代理助手使用独立名称，macOS 沿用 FlClash 自身的权限流程。启动内核和开启网络代理是两步。代理数据目录被占用时显示重试入口，宿主仍可使用。已在 macOS 开发者构建查看仪表盘、设置和侧栏。2026-12-28 修复桌面端清理数据误杀宿主与模块重开、Linux `activeHelperSocket` 等待、嵌入版残留的 `sidebarBlur`/`silentLaunch`/更新下载测试入口、`AppPath` 构造期固化及合并设置页字号缩放泄漏，并补齐 `check_flclash.py` 静态门禁与单测。其余平台打包、真实网络接管、权限、托盘退出及更新恢复，以及桌面端是否改为按需懒启动、窄屏宿主↔代理切页底栏过渡连续性和 Windows `EnableLoopback.exe` 许可核实，仍待后续跟进。
+2026-12-27 桌面端接入同一嵌入接口，启动时创建一次桌面会话。Fork 管理 Concord 子进程、托盘、快捷键、系统代理与虚拟网卡。宿主保留窗口和首次显示逻辑。Windows、Linux 代理助手使用独立名称，macOS 沿用 FlClash 自身的权限流程。启动内核和开启网络代理是两步。代理数据目录被占用时显示重试入口，宿主仍可使用。已在 macOS 开发者构建查看仪表盘、设置和侧栏。2026-12-28 修复桌面端清理数据误杀宿主与模块重开、Linux `activeHelperSocket` 等待、嵌入版残留的 `sidebarBlur`/`silentLaunch`/更新下载测试入口、`AppPath` 构造期固化及合并设置页字号缩放泄漏，并补齐 `check_flclash.py` 静态门禁与单测。其余平台打包、真实网络接管、权限、托盘退出及更新恢复，以及桌面端是否改为按需懒启动、窄屏宿主↔代理切页底栏过渡连续性，仍待后续跟进。2026-12-29 起，Windows 回环豁免由宿主源码构建，保留原文件名与入口，详见[分发说明](releasing.md)。
 
 下表汇总 2026-12-27 Android 独立测试包的[真机验证](verification.md#2026-12-27-android-独立测试包真机验证)、[发布前核验](verification.md#2026-12-27-android-代理发布前核验)及[主题与重开验证](verification.md#2026-12-27-android-代理主题与重开)。实际操作、只查看页面和仍待对照的行为分开记录。上游独立版与嵌入版尚未完成全部同条件对照。
 

@@ -32,9 +32,10 @@ Helper identity and artifact staging, separates module-only exit and desktop
 Core/tray reopening from full host termination, and guards standalone window
 blur, silent launch and update download tests. Windows runner callbacks and Core
 packaging are adapted from the pinned GPL-3.0-only FlClash sources above.
-The Windows build includes upstream windows/EnableLoopback.exe unchanged.
-This third-party utility retains its own copyright and license. Redistribution
-terms require separate confirmation before a formal release.
+The Windows build uses the project's own loopback utility (windows/loopback,
+2026-12-29, GPL-3.0-only). It uses Windows Network Isolation APIs and retains
+the launch filename EnableLoopback.exe for compatibility. The third-party
+prebuilt utility is not included in the client or its companion source archive.
 The recent tasks setting explains its effect on the entire host app.
 Startup recovery is scoped to the embedded module. Its HTTP clients load
 additional trust roots without changing the host’s default trust settings.

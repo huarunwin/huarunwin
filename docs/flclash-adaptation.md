@@ -42,7 +42,7 @@
 - `lib/embedded.dart`、`lib/bootstrap.dart` 接受桌面会话并沿用模块作用域。锁冲突只让模块退出，用户可重试。主程序正常退出或更新交接时通过原有退出流程清理系统代理和内核。
 - `lib/application.dart`、`lib/common/window.dart` 和 `lib/manager/window_manager.dart` 复用宿主窗口和标题栏。代理运行中按最小化选项处理关窗，未运行时走退出流程。保留托盘、登录项与快捷键。嵌入版不主动覆盖独立版的协议注册，不应用 `sidebarBlur` 窗口模糊，不执行 `silentLaunch` 隐藏宿主窗口（相应开关在嵌入版隐藏），并在开发者模式隐藏独立版更新下载测试。
 - 2026-12-28 补充桌面模块边界修复：区分「退出整个宿主应用（`handleExit`）」与「仅关闭/清理代理模块（`handleModuleExit`）」，开发者模式清理数据走 `handleModuleExit` 而不关闭宿主窗口或调用 `forceExit()`；桌面 `CoreService` 增加可重连的 `detach()`，`AppTray` 增加 `reset()` 与 macOS 模块关闭隐藏，确保同进程可重新打开代理；Linux 开机等待逻辑改用 `activeHelperSocket`；`AppPath` 改为按当前 `isEmbedded` 动态重绑；主仓合并设置页显式隔离宿主 `MediaQuery.textScaler`。
-- `plugins/setup/setup_hooks` 按平台和架构隔离产物。Windows、Linux 使用 `services/helper/embedded-names.txt` 指定的服务、注册表及套接字身份，仍由原版助手校验内核。宿主安装助手不参与网络接管。Windows 回环豁免按用户决定沿用原工具，正式发布前需单独核实许可。
+- `plugins/setup/setup_hooks` 按平台和架构隔离产物。Windows、Linux 使用 `services/helper/embedded-names.txt` 指定的服务、注册表及套接字身份，仍由原版助手校验内核。宿主安装助手不参与网络接管。2026-12-29 发布准备：回环豁免保留原入口、文件名、管理员授权和按应用选择功能，宿主自行编译 Win32 工具调用 Windows Network Isolation 接口，不再捆绑再分发授权不明的第三方程序。保存前核对原列表，其他程序改写后要求刷新再确认。独立版未修改。
 
 2026-12-27 用户确认以下八项调整，仅适用于 Android 嵌入版。独立版沿用上游行为。后续上游新增功能仍须另行确认。
 

@@ -90,7 +90,7 @@ def flclash_source(cache: Path, commit: str) -> Path:
     with tempfile.TemporaryDirectory(dir=cache) as temp:
         archive = Path(temp) / "source.tar.gz"
         run(FORK, "git", "archive", "--format=tar.gz", f"--prefix=FlClash-{commit}/",
-            f"--output={archive}", commit)
+            f"--output={archive}", commit, "--", ".", ":(exclude)windows/EnableLoopback.exe")
         archive.replace(output)
     return output
 
@@ -147,6 +147,7 @@ def package(cache: Path, output: Path):
             include(archive, "README.txt", (
                 "本包与同一次发布说明中的客户端源码 ZIP 配套使用。构建步骤见 docs/development.md。\n"
                 "客户端源码含修改后的 Flutter 代码、宿主 Android 适配和构建脚本。\n"
+                "Windows 回环工具由客户端 windows/loopback 构建，FlClash 归档排除上游预编译的 windows/EnableLoopback.exe。\n"
                 "本包保留 FlClash 适配分支（含 android/core/jni）、Concord（含内置依赖）、Prism UI、Gson、Cargo 和 Go 模块的源码归档。\n"
                 "各组件许可与版权声明见原始归档及 assets/licenses。核对请运行 sha256sum -c SHA256SUMS。\n"
             ).encode())

@@ -1,0 +1,46 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDI_APP ICON "../runner/resources/app_icon.ico"
+IDD_LOOPBACK DIALOGEX 0, 0, 430, 302
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "华润赢 · 回环豁免"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "允许勾选的应用访问本机网络服务，包括本地代理。请仅选择信任的应用。", -1, 12, 10, 406, 18
+    LTEXT "搜索", -1, 12, 34, 32, 12
+    EDITTEXT IDC_SEARCH, 44, 31, 306, 16, ES_AUTOHSCROLL
+    PUSHBUTTON "刷新", IDC_RELOAD, 358, 30, 60, 18
+    CONTROL "", IDC_APPS, "SysListView32", WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, 12, 54, 406, 207
+    PUSHBUTTON "全选当前列表", IDC_SELECT, 12, 272, 80, 19
+    PUSHBUTTON "取消选择", IDC_CLEAR, 98, 272, 64, 19
+    DEFPUSHBUTTON "保存", IDOK, 287, 272, 62, 19
+    PUSHBUTTON "取消", IDCANCEL, 356, 272, 62, 19
+END
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904e4"
+        BEGIN
+            VALUE "CompanyName", "win.huarun\0"
+            VALUE "ProductName", "huarunwin\0"
+            VALUE "FileDescription", "华润赢回环豁免工具\0"
+            VALUE "InternalName", "HuarunWinLoopback\0"
+            VALUE "OriginalFilename", "EnableLoopback.exe\0"
+            VALUE "FileVersion", "1.0.0.0\0"
+            VALUE "ProductVersion", "1.0.0.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END
