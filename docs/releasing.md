@@ -55,9 +55,21 @@ Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName
 
 上述架构拆分从下一次构建生效，已发布的 Universal DMG／ZIP 保持原有内容；不将旧包改名冒充单架构包。正式版本已发布的安装包不会由同版本重跑替换，发布新的正式包须使用新版本。
 
+### 受保护 dev 的托管缓存
+
+2026-12-29 增加 [actions/cache v6.1.0](https://github.com/actions/cache/tree/55cc8345863c7cc4c66a329aec7e433d2d1c52a9)（MIT，固定提交，未修改，仅用于构建）。下列新增缓存仅在受保护的 `dev` 非 PR 运行中启用。正式 tag 正常从源码构建，不恢复这些缓存。
+
+- Windows 和 Linux 按系统、架构、镜像版本、FlClash 提交、工具及依赖文件区分缓存，恢复嵌入版 Concord 工作目录、Cargo 编译目录、助手、Flutter 原生插件及 Cargo 注册表。保留嵌入版源码副本可避免每次检出都刷新其时间戳；构建钩子仍逐文件比对。桌面和检查任务用 `setup-go` 按 tsnet 的 `go.sum` 复用 Go 缓存。
+- Android 托管内核任务复用 Cargo 与 Go 下载缓存；Debug 和签名任务按任务 ID、系统、架构和依赖文件分别保存 Gradle 分发包、模块依赖、Cargo 注册表与 Flutter 原生插件编译目录。签名配置、密钥和最终安装包不放入缓存。
+- 仍需运行构建和成品检查。缓存未命中、过期或淘汰时重新构建，远程恢复与回传也占用时间。现有的 Flutter SDK 和 Pub 缓存独立管理。
+
 ### Android 自托管 runner
 
-公开仓库仅把 `android` 任务调度到专用 Intel Mac。一次递归检出完成 Concord 与 JNI 构建、对应源码打包、Debug 和 instrumentation 编译、分渠道 APK 签名及校验。Gradle 直接读取本次工作目录下的内核库。PR 始终选择 GitHub 托管的 `macos-15`。检查、桌面构建、Linux 启动检查和上传 Release 的权限及 runner 均保持独立。
+公开仓库仅允许 `android-core` 与 `android` 调度到专用 Intel Mac。启用前确认已安装的启动钩子允许这两个任务 ID。PR 始终使用 GitHub 托管的 `macos-15`，不运行签名任务。
+
+1. `android-core` 一次准备三种 ABI 的 Concord、tsnet 和 JNI，非 PR 另行打包对应源码。九个库以 `android-cores` 中间附件传递，保留两天，不进入 Release。
+2. `android-check` 在托管机上编译 Debug 和 instrumentation APK；非 PR 的 `android` 同时编译、签名并校验分架构 APK。两个任务各自检出源码，使用上游任务输出的 SHA-256 核对同次运行的 tar，再解压到 `build/proxy/jniLibs`。仅签名步骤接收渠道密钥。
+3. 托管打包验证与正式发布均等待两条路径成功。分开调度会额外消耗检出、环境准备和附件传输时间，实际收益取决于队列和缓存。
 
 1. 先在仓库启用全部外部贡献者的 fork PR 工作流审批。限制 `dev` 和 `v*.*.*` 的创建、更新与删除，仅授权可信管理员。审核工作流、构建脚本、依赖及子模块后才能合并或打 tag。审批时拒绝将 PR 指向自托管机器的工作流。固定的 `pre` 标签仍由发布任务维护。
 2. 准备独立工作目录和工具缓存，使用非管理员权限，限制访问个人文件、其他项目、凭据及内网。准备 Xcode、Python 3、Git、JDK、Android SDK 命令行工具和 rustup，配置 `ANDROID_HOME`、`JAVA_HOME` 及 PATH。CI 按工作流中的固定版本准备 Rust、Go、NDK、CMake、Temurin 17 和 Flutter。签名密钥仍来自仓库 Secrets，不依赖机器上的签名配置。
@@ -67,7 +79,7 @@ Windows 的原生窗口标题及主程序 `FileDescription`、安装器 `AppName
 
 [GitHub 对公开仓库自托管的安全提示](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners)同样适用。标签只用于调度，审批、受保护引用及[任务启动钩子](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts)都无法保证常驻机器在任务间完全隔离。可信构建会在本机使用签名 Secrets。怀疑工作区或缓存被污染时应先停用 runner，排查并清理后再启用。
 
-仅在本仓库受保护的 `dev` 使用自托管 runner 时启用以下复用策略。PR、托管回退和正式 tag 均从源码构建 Android 内核。正式 tag 的 Flutter SDK 安装到本次任务的临时目录。
+以下 Android 内核成品复用策略仅用于本仓库受保护的 `dev` 自托管任务。PR、托管回退和正式 tag 均从源码构建 Android 内核。正式 tag 的 Android Flutter SDK 安装到本次任务的临时目录。
 
 - 自托管的 `dev` 使用 runner 工具目录内按版本和架构区分的 Flutter SDK，继续校验 `.fvmrc`，跳过 GitHub 远程 SDK 和 Pub 缓存的下载与回传。Gradle 启用本地构建缓存，复用满足 Gradle 输入检查的任务输出。
 - [Go 安装脚本](../tool/ci/setup_android_go.sh) 每次核对固定 SHA-256，再将工具链解压到任务临时目录。下载包和按架构保存的内核归档分别存放在 `$RUNNER_TOOL_CACHE/huarunwin-android-dev` 及其 `cores` 子目录中。需要强制重编内核时，在 runner 空闲时移走对应的 ZIP 即可。

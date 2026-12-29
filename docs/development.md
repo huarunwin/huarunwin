@@ -15,6 +15,25 @@ fvm flutter build macos --release
 fvm flutter build ios --simulator --no-codesign
 ```
 
+## 本地打包计时
+
+在各系统独立检出源码，准备下文所列的工具链，并在根目录执行 `fvm flutter pub get --enforce-lockfile`。使用 [本地计时脚本](../tool/ci/package_local.py) 调用发布流程的构建和校验步骤，使用 `-local.1` 版本和 debug 更新渠道，不发布。可用 `--number 2` 等参数区分多次构建。在同一检出目录内串行运行。
+
+| 主机 | 命令 | 计时范围 |
+| --- | --- | --- |
+| Windows | `python tool/ci/package_local.py windows` | 本机架构的 Release 编译、运行库与身份校验、安装器和便携 ZIP |
+| Ubuntu 24.04 x64 | `python3 tool/ci/package_local.py linux` | Release 编译、文件检查和 tar.gz 打包 |
+| Linux 或 macOS | `python3 tool/ci/package_local.py android` | 顺序构建三个 ABI 的内核与 JNI，再一次性编译、签名并校验三份 APK |
+
+Windows 需要 PowerShell 7。Inno Setup 6 安装在非默认位置时，用环境变量 `INNO_SETUP_COMPILER` 指向 `ISCC.exe`。Android 需要 JDK 的 `keytool`，每次本地打包生成一次性证书，不能覆盖安装其他证书签名的版本。可依次用 `android-core` 和 `android-apk` 分段计时，后一段要求同一源码的三组原生库已构建完成。正式渠道继续使用原有签名校验。
+
+建议一台机器一次只跑一个平台，Windows 与 WSL 也会竞争同一台主机的资源。脚本默认将 Cargo、CMake、Go 和 Gradle 的并行度设为可见逻辑处理器数的一半，最少 1、最多 6，可用 `--jobs N` 调整。这不是整机 CPU 上限。Gradle 启用本地构建缓存。保留 FVM、Pub、Cargo、Go 和 Gradle 的用户缓存目录，避免每次下载依赖。
+
+- Android 默认按构建输入和 ABI 复用已验证内核，保存在 `$ANDROID_CORE_CACHE`，未设置时使用 `$XDG_CACHE_HOME/huarunwin/android-cores`（默认基目录为 `~/.cache`）。仅使用可信、个人可写的缓存目录。`--no-core-cache` 跳过内核 ZIP 的读写，仍可能命中 Cargo 等编译缓存。
+- Windows 默认给 Concord 使用较短的 `build/core` 路径，Linux 默认沿用原生工程的 target。要在清理检出目录后保留 Cargo 编译产物，可将 `HUARUNWIN_DESKTOP_CACHE` 指向工作区外的可信短目录，脚本按系统和架构分开存放。已有的嵌入版 Cargo 配置优先。切换缓存目录后的首次构建需要重新编译。
+
+产物位于 `build/release/packages/`。每次运行将各阶段秒数和成功状态写入 `build/release/local-<目标>.json`，同目标再次执行会更新记录。计时包含命令内部的下载、编译与校验，受缓存和并发负载影响；不含事先安装工具链、生成测试证书和独立的 Linux 启动检查。后者使用 `bash tool/ci/test_linux_package.sh <压缩包路径>`。
+
 ## 桌面嵌入版
 
 Flutter 的 setup 钩子按目标架构生成内核、tsnet 库及 Windows／Linux 的代理助手。输出位于子模块的 `libclash/embedded-<平台>-<架构>/`，由 `current` 指向同次构建。macOS 的 `macos/embed_concord.sh` 按 Xcode 要求的架构合并、签名。Windows 和 Linux 通过 CMake 3.19 或更高版本读取清单并校验内核摘要。Windows x64 需要 MinGW GCC 和 NASM，ARM64 需要支持 aarch64 的 LLVM-MinGW。Linux 需要 GTK、libsecret 的开发文件和 C 编译器。
@@ -26,7 +45,9 @@ Flutter 的 setup 钩子按目标架构生成内核、tsnet 库及 Windows／Lin
 先安装 Python 3.9 或更高版本、Rustup、Go 1.27.3、Android SDK 和 JDK。以下命令用于 macOS 构建主机，使用含 libclang 的完整 Xcode。Android 工具通过 `ANDROID_HOME` 定位，安装 Android SDK Command-line Tools（latest），确保 `rustup` 和 `go` 在 PATH 上。
 
 ```sh
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+  'platforms;android-35' 'platforms;android-36' 'platforms;android-37.0' \
+  'build-tools;36.0.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
 export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 rustup toolchain install 1.100.0 --profile minimal --component rustfmt \
   --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android

@@ -79,7 +79,8 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.3'
-          cache: false
+          cache: ${{ github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request' }}
+          cache-dependency-path: third_party/FlClash/concord/crates/tsnet/go/go.sum
       - name: Analyze and test
         run: |
           python3 -m unittest discover -s tool/ci -p 'test_*.py'
@@ -133,10 +134,12 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  android:
+  android-core:
+    outputs:
+      checksum: ${{ steps.cores.outputs.checksum }}
     if: *build-eligible
     # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
-    runs-on: >-
+    runs-on: &android-runner >-
       ${{ fromJSON(
       github.ref == 'refs/heads/ci/hosted-packaging' && '["ubuntu-24.04"]' ||
       vars.ANDROID_RUNNER == 'self-hosted' &&
@@ -145,7 +148,7 @@ jobs:
       github.ref_protected &&
       (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
       '["self-hosted","macOS","X64","huarunwin-android"]' || '["macos-15"]') }}
-    timeout-minutes: 210
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -161,9 +164,16 @@ jobs:
         run: python3 tool/ci/release.py validate
       - name: Enable private development cache
         if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
-        run: |
-          echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
-          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
+        run: echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
+      - name: Cache Android core source dependencies on hosted runners
+        if: &hosted-dev runner.environment == 'github-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/go/pkg/mod/cache/download
+          key: android-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/FlClash/concord/Cargo.lock', 'third_party/FlClash/android/core/jni/Cargo.lock', 'third_party/FlClash/concord/crates/tsnet/go/go.sum', 'tool/build_proxy_android.py') }}
       - name: Set up Go for Android on Linux
         if: runner.os == 'Linux'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -172,7 +182,7 @@ jobs:
           cache: false
       - name: Install Android cross-compilers
         run: |
-          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-37.0' 'build-tools;37.0.0'
+          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1'
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           if [[ "$RUNNER_OS" == macOS ]]; then bash tool/ci/setup_android_go.sh; fi
@@ -183,8 +193,20 @@ jobs:
             args+=(--library-cache "$ANDROID_BUILD_CACHE/cores")
           fi
           python3 tool/build_proxy_android.py "${args[@]}"
+      - name: Archive the verified Android libraries
+        id: cores
+        run: |
+          tar -cf "$RUNNER_TEMP/cores.tar" -C build/proxy/jniLibs arm64-v8a armeabi-v7a x86_64
+          echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/cores.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-cores
+          path: ${{ runner.temp }}/cores.tar
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+          overwrite: true
       - name: Resolve release version
-        id: android_metadata
         if: github.event_name != 'pull_request'
         run: python3 tool/ci/release.py metadata
       - name: Collect corresponding proxy sources
@@ -199,32 +221,116 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+
+  android-check:
+    needs: android-core
+    name: ${{ github.event_name == 'pull_request' && 'android' || 'Android Debug and instrumentation' }}
+    runs-on: ${{ github.ref == 'refs/heads/ci/hosted-packaging' && 'ubuntu-24.04' || 'macos-15' }}
+    timeout-minutes: 90
+    defaults: &android-defaults
+      run:
+        shell: bash
+    env:
+      CARGO_NET_RETRY: '6'
+    steps:
+      - &android-checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - &android-validate
+        name: Validate formal tag Hub changelog
+        run: python3 tool/ci/release.py validate
+      - &android-dev-cache
+        name: Cache Android dependencies for protected development builds
+        if: *hosted-dev
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            .dart_tool/hooks_runner/shared/native/build
+          key: android-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('.fvmrc', 'pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'third_party/FlClash/plugins/native/rust/Cargo.lock', 'third_party/FlClash/android/gradle/libs.versions.toml') }}
+      - &android-java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Flutter
+      - &android-sdk
+        name: Install Android build tools and plugin platforms
+        run: |
+          bash tool/ci/install_android_sdk.sh 'ndk;28.2.13676358' 'cmake;3.22.1' \
+            'platforms;android-35' 'platforms;android-36' 'platforms;android-37.0' \
+            'build-tools;36.0.0' 'build-tools;37.0.0'
+      - &android-flutter
+        name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
           flutter-version-file: .fvmrc
           cache: ${{ runner.environment == 'github-hosted' && github.ref_type != 'tag' }}
           cache-path: ${{ github.ref_type == 'tag' && format('{0}/flutter-sdk', runner.temp) || '' }}
-      - name: Verify the pinned Flutter SDK
+      - &android-version
+        name: Verify the pinned Flutter SDK
         run: python3 tool/ci/build.py setup
-      - name: Install dependencies
+      - &android-deps
+        name: Install dependencies
         run: python3 tool/ci/build.py deps
-      - name: Install FlClash native toolchain
+      - &android-rust
+        name: Install FlClash native toolchain
         run: |
           rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           echo 'RUSTUP_TOOLCHAIN=1.99.0' >> "$GITHUB_ENV"
+      - &android-download
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-cores
+          path: ${{ runner.temp }}
+      - &android-extract
+        name: Verify and extract this run's Android libraries
+        env:
+          EXPECTED: ${{ needs.android-core.outputs.checksum }}
+        run: |
+          test -n "$EXPECTED"
+          test "$(shasum -a 256 "$RUNNER_TEMP/cores.tar" | cut -d' ' -f1)" = "$EXPECTED"
+          mkdir -p build/proxy/jniLibs
+          tar -xf "$RUNNER_TEMP/cores.tar" -C build/proxy/jniLibs
       - name: Compile Android application and instrumentation
         run: |
           flutter build apk --debug --no-pub
           cd android
           ./gradlew :app:assembleDebugAndroidTest
+
+  android:
+    name: Android signed APKs
+    needs: android-core
+    if: github.event_name != 'pull_request'
+    runs-on: *android-runner
+    timeout-minutes: 90
+    defaults: *android-defaults
+    env:
+      CARGO_NET_RETRY: '6'
+    steps:
+      - *android-checkout
+      - *android-validate
+      - *android-dev-cache
+      - name: Enable local Gradle build cache
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected
+        run: echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
+      - *android-java
+      - *android-sdk
+      - *android-flutter
+      - *android-version
+      - *android-deps
+      - *android-rust
+      - *android-download
+      - *android-extract
+      - name: Resolve release version
+        id: android_metadata
+        run: python3 tool/ci/release.py metadata
       - name: Build and verify signed APKs
-        if: github.event_name != 'pull_request'
         env:
           # Runner temp is also cleared at job boundaries after an interrupted build.
           TMPDIR: ${{ runner.temp }}
@@ -235,7 +341,6 @@ jobs:
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets[format('{0}_SIGNING_CERT_SHA256', steps.android_metadata.outputs.android_signing_prefix)] }}
         run: python3 tool/ci/android_release.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request'
         with:
           name: package-android
           path: |
@@ -304,6 +409,27 @@ jobs:
       - *desktop-go
       - name: Prepare Windows native build tools
         run: ./tool/ci/setup_windows_core.ps1
+      - &desktop-key
+        name: Identify native build inputs
+        id: native
+        if: &trusted-dev github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          fork=$(git rev-parse :third_party/FlClash)
+          echo "key=$fork-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - &desktop-cache
+        name: Reuse desktop Cargo and Flutter native builds
+        if: *trusted-dev
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: desktop-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.key }}-${{ hashFiles('.fvmrc', '.cargo/config.toml', 'pubspec.lock', 'assets/proxy/ca-certificates.crt', 'tool/ci/setup_windows_core.ps1', '.github/workflows/release.yml') }}
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ${{ runner.temp }}/core
+            third_party/FlClash/.dart_tool/embedded/*/concord
+            third_party/FlClash/services/helper/target
+            .dart_tool/hooks_runner/shared/native/build
       - name: Compile Windows application
         if: github.event_name == 'pull_request'
         run: flutter build windows --debug --no-pub
@@ -354,7 +480,9 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev
+      - *desktop-key
+      - *desktop-cache
       - name: Enable Linux desktop target
         run: flutter config --enable-linux-desktop
       - name: Compile Linux application
@@ -404,7 +532,7 @@ jobs:
           bash tool/ci/test_linux_package.sh "$archive"
 
   verify-packages:
-    needs: [macos, android, windows, linux, linux-smoke]
+    needs: [macos, android, android-check, windows, linux, linux-smoke]
     if: github.ref == 'refs/heads/ci/hosted-packaging'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -428,7 +556,7 @@ jobs:
           overwrite: true
 
   release:
-    needs: [build, macos, android, windows, linux, linux-smoke]
+    needs: [build, macos, android, android-check, windows, linux, linux-smoke]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30

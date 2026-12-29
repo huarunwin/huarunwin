@@ -139,6 +139,9 @@ $license = Get-Content -LiteralPath 'LICENSE' -Raw -Encoding UTF8
 [IO.File]::WriteAllText((Join-Path $stage 'LICENSE.txt'), $license, [Text.UTF8Encoding]::new($true))
 
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+if ($env:GITHUB_ACTIONS -ne 'true' -and $env:INNO_SETUP_COMPILER) {
+  $compiler = $env:INNO_SETUP_COMPILER
+}
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup 6 is required' }
 $installerArchitecture = if ($Architecture -eq 'amd64') { 'x64compatible' } else { 'arm64' }
 $minimumVersion = if ($Architecture -eq 'amd64') { '10.0.17763' } else { '10.0.22000' }
