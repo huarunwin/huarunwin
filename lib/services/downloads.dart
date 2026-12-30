@@ -21,707 +21,8 @@ import 'mac_downloads.dart';
 import 'package_integrity.dart';
 import 'resumable_download.dart';
 
-enum DownloadState {
-  queued,
-  downloading,
-  verifying,
-  resigning,
-  downloaded,
-  cancelled,
-  failed,
-  installing,
-  installed,
-  handedOff,
-}
-
-enum DownloadPackage { original, resigned }
-
-typedef DownloadEntry = ({DownloadTask task, DownloadPackage? package});
-
-class DownloadTask {
-  DownloadTask({
-    required this.id,
-    required this.appName,
-    required this.url,
-    required this.filePath,
-    required this.kind,
-    required this.createdAt,
-    this.appKey,
-    this.selfUpdateChannel,
-    this.selfUpdateJob,
-    this.platform,
-    this.architecture,
-    this.state = DownloadState.queued,
-    this.received = 0,
-    this.total = 0,
-    this.error,
-    this.copyUri,
-    this.copyDirectory,
-    this.copyError,
-    this.installedPath,
-    this.installedPackage,
-    this.packageAvailable = true,
-    this.sha256,
-    this.checksumSource,
-    this.version,
-    this.releaseUrl,
-    this.verifiedSha256,
-    this.signingInfo = const {},
-    this.androidInstallErrorDetails = const {},
-    this.resignKey,
-    this.resignPackageName,
-    this.originalPackageName,
-    this.sourceTaskId,
-    this.rootPackageName,
-    this.resignedSha256,
-    this.originalAvailable = true,
-    this.androidOperationPackage,
-    this.installedApkPackage,
-    this.removedPackages = const {},
-    this.originalModifiedAt,
-    this.resignedModifiedAt,
-    Map<DownloadPackage, AndroidApkIdentity>? apkIdentities,
-  }) : apkIdentities = Map.of(apkIdentities ?? const {});
-  final String id, appName, url, filePath, kind;
-  final String? appKey;
-  final String? platform, architecture;
-  final String? sha256, checksumSource;
-  final String? version, releaseUrl;
-  AndroidSigningKey? resignKey;
-  String? resignPackageName, originalPackageName;
-  // Derived tasks keep a private input snapshot for retry, without listing it
-  // again as an original APK. The visible source task is never overwritten.
-  final String? sourceTaskId, rootPackageName;
-  bool get isDerivedApk => sourceTaskId != null;
-  String? get resignedPackageName => resignPackageName ?? originalPackageName;
-  bool isRenamedPackage(DownloadPackage package) {
-    if (package == DownloadPackage.original) return false;
-    final outputName = resignedPackageName;
-    final rootName = rootPackageName ?? originalPackageName;
-    return outputName != null && rootName != null
-        ? outputName != rootName
-        : resignPackageName != null;
-  }
-
-  String packageLabel(DownloadPackage package) =>
-      package == DownloadPackage.original
-      ? '原始包'
-      : isRenamedPackage(package)
-      ? '改包重签'
-      : '重签包';
-  String? resignedSha256;
-  bool originalAvailable;
-  DownloadPackage? androidOperationPackage;
-  DownloadPackage? installedApkPackage, androidCheckingPackage;
-  Set<DownloadPackage> removedPackages;
-  DateTime? originalModifiedAt, resignedModifiedAt;
-  final Map<DownloadPackage, AndroidApkIdentity> apkIdentities;
-  final _apkDetails =
-      <
-        DownloadPackage,
-        ({
-          AndroidApkDetails details,
-          String path,
-          String? sha256,
-          DateTime modifiedAt,
-        })
-      >{};
-  String? packageName(DownloadPackage package) =>
-      apkIdentities[package]?.packageName ??
-      (package == DownloadPackage.original
-          ? originalPackageName
-          : resignedPackageName);
-  String? packageVersion(DownloadPackage package) =>
-      apkIdentities[package]?.version ?? version;
-  String? get libraryPackageName =>
-      rootPackageName ?? packageName(DownloadPackage.original);
-  DateTime packageSortTime(DownloadPackage package) =>
-      (package == DownloadPackage.original
-          ? originalModifiedAt
-          : resignedModifiedAt) ??
-      createdAt;
-  DownloadPackage get defaultPackage =>
-      wantsResign ? DownloadPackage.resigned : DownloadPackage.original;
-  DownloadPackage get operationPackage =>
-      androidOperationPackage ??
-      (wantsResign &&
-              !originalAvailable &&
-              [
-                DownloadState.queued,
-                DownloadState.downloading,
-                DownloadState.verifying,
-                DownloadState.failed,
-                DownloadState.cancelled,
-              ].contains(state)
-          ? DownloadPackage.original
-          : defaultPackage);
-  String packagePath(DownloadPackage package) =>
-      package == DownloadPackage.original ? filePath : resignedFilePath;
-  bool hasPackage(DownloadPackage package) =>
-      !removedPackages.contains(package) &&
-      (package == DownloadPackage.original
-          ? originalAvailable && (wantsResign || packageAvailable)
-          : wantsResign && resignedSha256 != null && packageAvailable);
-  Iterable<DownloadPackage> get androidPackages => [
-    if (!isDerivedApk && !removedPackages.contains(DownloadPackage.original))
-      DownloadPackage.original,
-    if (wantsResign && !removedPackages.contains(DownloadPackage.resigned))
-      DownloadPackage.resigned,
-  ];
-  bool get securityHold =>
-      heldClientKeys.contains(appKey) ||
-      heldDistributionUrl(Uri.tryParse(url) ?? Uri()) ||
-      libraryPackageName == 'com.fluxflux.fluxflux' ||
-      _androidInspectionSha256 == heldApkDigest ||
-      sha256?.toLowerCase() == heldApkDigest ||
-      verifiedSha256?.toLowerCase() == heldApkDigest;
-  bool canInstallPackageOn(String? running, DownloadPackage package) =>
-      !securityHold &&
-      running == 'Android' &&
-      platform == running &&
-      kind == 'apk' &&
-      !busy &&
-      !deleting &&
-      hasPackage(package);
-  bool get wantsResign => resignKey != null;
-  bool _legacyResignedPath = false;
-  String get resignedFilePath => _legacyResignedPath
-      ? p.join(p.dirname(filePath), 'resigned', p.basename(filePath))
-      : p.join(
-          p.dirname(filePath),
-          '${p.basenameWithoutExtension(filePath)}-huarun-sign.apk',
-        );
-  String _resignedDirectory(String originalParent) =>
-      _legacyResignedPath ? p.join(originalParent, 'resigned') : originalParent;
-  String get installationFilePath => wantsResign ? resignedFilePath : filePath;
-  bool get resignReady => !wantsResign || resignedSha256 != null;
-  String? verifiedSha256, installPhase;
-  Map<String, String> signingInfo;
-  Map<String, String> androidInstallErrorDetails;
-  final DateTime createdAt;
-  DownloadState state;
-  int received, total;
-  String? error, installedPath, installedPackage;
-  String? copyUri, copyDirectory, copyError;
-  bool savingCopy = false;
-  CancelToken? cancelToken;
-  bool deleting = false;
-  bool checking = false;
-  String? _androidInspectionSha256;
-  DownloadPackage? _androidInspectionPackage;
-  bool packageAvailable;
-  int _operation = 0;
-  double? get progress => total > 0 ? (received / total).clamp(0, 1) : null;
-  final String? selfUpdateChannel;
-  String? selfUpdateJob;
-  bool get isSelfUpdate => selfUpdateChannel != null;
-  bool get busy =>
-      checking ||
-      [
-        DownloadState.queued,
-        DownloadState.downloading,
-        DownloadState.verifying,
-        DownloadState.resigning,
-        DownloadState.installing,
-      ].contains(state);
-  bool get canInstall => canInstallOn(
-    Platform.isMacOS
-        ? 'macOS'
-        : Platform.isAndroid
-        ? 'Android'
-        : Platform.isLinux
-        ? 'Linux'
-        : null,
-  );
-  bool canInstallOn(String? running) => isSelfUpdate
-      ? platform == running &&
-            packageAvailable &&
-            !busy &&
-            [DownloadState.downloaded, DownloadState.handedOff].contains(state)
-      : !securityHold &&
-            packageAvailable &&
-            resignReady &&
-            !checking &&
-            platform == running &&
-            (running == 'macOS' &&
-                    [
-                      DownloadState.downloaded,
-                      DownloadState.handedOff,
-                    ].contains(state) &&
-                    ['dmg', 'zip'].contains(kind) ||
-                running == 'Android' &&
-                    [
-                      DownloadState.downloaded,
-                      DownloadState.handedOff,
-                    ].contains(state) &&
-                    kind == 'apk' ||
-                running == 'Linux' &&
-                    [
-                      DownloadState.downloaded,
-                      DownloadState.handedOff,
-                    ].contains(state) &&
-                    kind == 'appimage');
-  bool get canHandOff =>
-      !securityHold &&
-      packageAvailable &&
-      resignReady &&
-      !checking &&
-      (platform == 'macOS' && ['dmg', 'zip', 'pkg'].contains(kind) ||
-          platform == 'Android' && kind == 'apk' ||
-          platform == 'Windows' &&
-              ['exe', 'msi', 'msix', 'zip'].contains(kind) ||
-          platform == 'Linux' &&
-              ['deb', 'rpm', 'pkg.tar.zst', 'zip'].contains(kind)) &&
-      [DownloadState.downloaded, DownloadState.handedOff].contains(state);
-  bool get checksumVerified => sha256 != null && sha256 == verifiedSha256;
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'appName': appName,
-    'appKey': appKey,
-    'selfUpdateChannel': selfUpdateChannel,
-    'selfUpdateJob': selfUpdateJob,
-    'url': url,
-    'filePath': filePath,
-    'kind': kind,
-    'platform': platform,
-    if (architecture != null) 'architecture': architecture,
-    'createdAt': createdAt.toIso8601String(),
-    'state': state.name,
-    'received': received,
-    'total': total,
-    'installedPath': installedPath,
-    'installedPackage': installedPackage,
-    'error': error,
-    'copyUri': copyUri,
-    'copyDirectory': copyDirectory,
-    'copyError': copyError,
-    'copyPending': savingCopy,
-    'packageAvailable': packageAvailable,
-    'sha256': sha256,
-    'checksumSource': checksumSource,
-    'version': version,
-    'releaseUrl': releaseUrl,
-    'verifiedSha256': verifiedSha256,
-    'signingInfo': signingInfo,
-    'androidInstallErrorDetails': androidInstallErrorDetails,
-    'resignKey': resignKey?.toJson(),
-    'resignPackageName': resignPackageName,
-    'originalPackageName': originalPackageName,
-    'sourceTaskId': sourceTaskId,
-    'rootPackageName': rootPackageName,
-    'apkIdentities': {
-      for (final entry in apkIdentities.entries)
-        entry.key.name: entry.value.toJson(),
-    },
-    'resignedSha256': resignedSha256,
-    'resignedFileLayout': _legacyResignedPath ? 'subdirectory' : 'sibling',
-    'originalAvailable': originalAvailable,
-    'androidOperationPackage': androidOperationPackage?.name,
-    'installedApkPackage': installedApkPackage?.name,
-    'removedPackages': removedPackages.map((package) => package.name).toList(),
-    'originalModifiedAt': originalModifiedAt?.toUtc().toIso8601String(),
-    'resignedModifiedAt': resignedModifiedAt?.toUtc().toIso8601String(),
-  };
-  factory DownloadTask.fromJson(Map<String, dynamic> json) {
-    final task = DownloadTask(
-      id: json['id'] as String,
-      appName: json['appName'] as String,
-      appKey: json['appKey'] as String?,
-      selfUpdateChannel: json['selfUpdateChannel'] as String?,
-      selfUpdateJob: json['selfUpdateJob'] as String?,
-      url: json['url'] as String,
-      filePath: json['filePath'] as String,
-      kind: json['kind'] as String,
-      platform: json['platform'] as String?,
-      architecture: json['architecture'] as String?,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      state: DownloadState.values.byName(json['state'] as String),
-      received: json['received'] as int? ?? 0,
-      total: json['total'] as int? ?? 0,
-      installedPath: json['installedPath'] as String?,
-      installedPackage: json['installedPackage'] as String?,
-      error: json['error'] as String?,
-      copyUri: json['copyUri'] as String?,
-      copyDirectory: json['copyDirectory'] as String?,
-      copyError: json['copyPending'] == true
-          ? '上次保存副本已中断，原始 APK 已保留，可重试保存。'
-          : json['copyError'] as String?,
-      packageAvailable:
-          json['packageAvailable'] as bool? ?? json['error'] != '下载文件已被移动或删除。',
-      sha256: normalizeSha256(json['sha256'] as String?),
-      checksumSource: json['checksumSource'] as String?,
-      version: json['version'] as String?,
-      releaseUrl: json['releaseUrl'] as String?,
-      verifiedSha256: normalizeSha256(json['verifiedSha256'] as String?),
-      signingInfo: Map<String, String>.from(
-        json['signingInfo'] as Map? ?? const {},
-      ),
-      androidInstallErrorDetails: Map<String, String>.from(
-        json['androidInstallErrorDetails'] as Map? ?? const {},
-      ),
-      resignKey:
-          json['resignKey'] is Map &&
-              json['platform'] == 'Android' &&
-              json['kind'] == 'apk'
-          ? AndroidSigningKey.fromMap(json['resignKey'] as Map)
-          : null,
-      resignedSha256: normalizeSha256(json['resignedSha256'] as String?),
-      resignPackageName: json['resignPackageName'] as String?,
-      originalPackageName: json['originalPackageName'] as String?,
-      sourceTaskId: json['sourceTaskId'] as String?,
-      rootPackageName: json['rootPackageName'] as String?,
-      apkIdentities: {
-        for (final package in DownloadPackage.values)
-          if ((json['apkIdentities'] as Map?)?[package.name]
-              case final Map value)
-            package: AndroidApkIdentity.fromMap(value),
-      },
-      originalAvailable: json['originalAvailable'] as bool? ?? true,
-      originalModifiedAt: DateTime.tryParse(
-        json['originalModifiedAt'] as String? ?? '',
-      ),
-      resignedModifiedAt: DateTime.tryParse(
-        json['resignedModifiedAt'] as String? ?? '',
-      ),
-      androidOperationPackage: DownloadPackage.values
-          .where((package) => package.name == json['androidOperationPackage'])
-          .firstOrNull,
-      installedApkPackage: DownloadPackage.values
-          .where((package) => package.name == json['installedApkPackage'])
-          .firstOrNull,
-      removedPackages: {
-        for (final package in DownloadPackage.values)
-          if ((json['removedPackages'] as List?)?.contains(package.name) ==
-              true)
-            package,
-      },
-    );
-    task._legacyResignedPath =
-        task.wantsResign && json['resignedFileLayout'] != 'sibling';
-    if (json['removedPackages'] == null && task.wantsResign) {
-      // Older histories only recorded availability after selective deletion.
-      if (!task.originalAvailable &&
-          task.packageAvailable &&
-          task.resignReady) {
-        task.removedPackages.add(DownloadPackage.original);
-      } else if (task.originalAvailable &&
-          !task.packageAvailable &&
-          task.resignedSha256 != null) {
-        task.removedPackages.add(DownloadPackage.resigned);
-      }
-    }
-    return task;
-  }
-}
-
-class NativeInstaller {
-  NativeInstaller({LinuxInstaller? linuxInstaller})
-    : linux = linuxInstaller ?? LinuxInstaller();
-  final LinuxInstaller linux;
-  final _signingUses = <String, int>{};
-  static const channel = MethodChannel('win.huarun/installer');
-  static final _progressListeners =
-      <
-        Object,
-        ({String package, void Function(Map<String, String>) callback})
-      >{};
-
-  static Future<void> _progress(MethodCall call) async {
-    if (call.method != 'installProgress' || call.arguments is! Map) return;
-    final event = <String, String>{
-      for (final entry in (call.arguments as Map).entries)
-        if (entry.key is String && entry.value is String)
-          entry.key as String: entry.value as String,
-    };
-    for (final listener in List.of(_progressListeners.values)) {
-      if (listener.package == event['package']) listener.callback(event);
-    }
-  }
-
-  Future<List<InstalledApplication>> installedApplications() async {
-    if (Platform.isLinux) return linux.installedApplications();
-    final result = await channel.invokeListMethod<Object?>(
-      'installedApplications',
-    );
-    return [
-      for (final item in result ?? const [])
-        InstalledApplication.fromMap(Map<Object?, Object?>.from(item as Map)),
-    ];
-  }
-
-  Future<String?> architecture() async => Platform.isLinux
-      ? (await linux.systemInfo()).architecture
-      : channel.invokeMethod<String>('architecture');
-  Future<LinuxSystemInfo> linuxSystemInfo() => linux.systemInfo();
-  Future<String> installAppImage(String path, {String? expectedSha256}) =>
-      linux.installAppImage(path, expectedSha256: expectedSha256);
-  Future<void> openLinuxPackage(String path) => linux.openPackage(path);
-  Future<void> openAppImage(String path) => linux.openAppImage(path);
-  Future<void> openLinuxApplication(String path) =>
-      linux.openInstalledApplication(path);
-  Future<void> revealLinux(String path) => linux.reveal(path);
-  Future<String> install(
-    String package, {
-    required bool removeQuarantine,
-    bool authorize = false,
-    Map<String, String>? quitApplication,
-    Map<String, String>? signerApproval,
-    void Function(Map<String, String>)? onProgress,
-  }) async {
-    final token = Object();
-    if (onProgress != null) {
-      _progressListeners[token] = (package: package, callback: onProgress);
-      channel.setMethodCallHandler(_progress);
-    }
-    try {
-      final result = await channel.invokeMethod<String>('install', {
-        'package': package,
-        'removeQuarantine': removeQuarantine,
-        'authorize': authorize,
-        'quitApplication': ?quitApplication,
-        'signerApproval': ?signerApproval,
-      });
-      if (result == null) {
-        throw PlatformException(code: 'installation', message: '安装未返回结果。');
-      }
-      return result;
-    } finally {
-      _progressListeners.remove(token);
-    }
-  }
-
-  Future<void> openPackage(String file, {String? expectedSha256}) async {
-    final opened = await channel.invokeMethod<bool>('openPackage', {
-      'path': file,
-      'expectedSha256': ?expectedSha256,
-    });
-    if (opened != true) {
-      throw PlatformException(
-        code: 'open_package',
-        message: '无法打开安装包，请使用“查看文件”手动打开。',
-      );
-    }
-  }
-
-  Future<void> reveal(String file) async =>
-      channel.invokeMethod<void>('reveal', {'path': file});
-  Future<void> openApp(String file) async =>
-      channel.invokeMethod<void>('openApp', {'path': file});
-
-  Future<String> installApk(
-    String file, {
-    String? expectedSha256,
-    AndroidInstallMethod method = AndroidInstallMethod.huarun,
-    void Function(Map<String, String>)? onProgress,
-  }) async {
-    final token = Object();
-    if (onProgress != null) {
-      _progressListeners[token] = (package: file, callback: onProgress);
-      channel.setMethodCallHandler(_progress);
-    }
-    try {
-      final result = await channel.invokeMethod<String>('installApk', {
-        'path': file,
-        'expectedSha256': ?expectedSha256,
-        if (method != AndroidInstallMethod.huarun) 'method': method.name,
-      });
-      if (result == null || result.isEmpty) {
-        throw PlatformException(code: 'installation', message: '安装未返回结果。');
-      }
-      return result;
-    } finally {
-      _progressListeners.remove(token);
-    }
-  }
-
-  Future<AndroidPackageInfo> inspectApk(String file) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'inspectApk',
-      {'path': file},
-    );
-    if (result == null || result['packageName'] is! String) {
-      throw PlatformException(code: 'package', message: '无法读取 APK 信息。');
-    }
-    return AndroidPackageInfo.fromMap(result);
-  }
-
-  Future<AndroidApkIdentity> apkIdentity(String file) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'apkIdentity',
-      {'path': file},
-    );
-    if (result == null) throw const FormatException('无法读取 APK 信息。');
-    return AndroidApkIdentity.fromMap(result);
-  }
-
-  Future<List<AndroidSigningKey>> apkSigningKeys() async => [
-    for (final value
-        in await channel.invokeListMethod<Object?>('apkSigningKeys') ??
-            const [])
-      AndroidSigningKey.fromMap(value as Map),
-  ];
-
-  Future<AndroidSigningKey> createApkSigningKey() async =>
-      AndroidSigningKey.fromMap(
-        (await channel.invokeMapMethod<Object?, Object?>(
-          'createApkSigningKey',
-        ))!,
-      );
-
-  Future<({AndroidSigningKey key, bool created})> resolveApkSigningKey({
-    AndroidSigningKey? selected,
-  }) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'resolveApkSigningKey',
-      {
-        if (selected != null) ...{
-          'keyId': selected.id,
-          'expectedCertificateSha256': selected.certificateSha256,
-        },
-      },
-    );
-    if (result == null) {
-      throw PlatformException(code: 'signing_key', message: '无法取得签名密钥，请重试。');
-    }
-    return (
-      key: AndroidSigningKey.fromMap(result),
-      created: result['created'] == true,
-    );
-  }
-
-  Future<AndroidSigningKey?> exportApkSigningKey(
-    AndroidSigningKey key, {
-    required String password,
-  }) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'exportApkSigningKey',
-      {
-        'keyId': key.id,
-        'expectedCertificateSha256': key.certificateSha256,
-        'password': password,
-      },
-    );
-    return result == null ? null : AndroidSigningKey.fromMap(result);
-  }
-
-  Future<AndroidSigningKey?> importApkSigningKey({
-    required String password,
-  }) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'importApkSigningKey',
-      {'password': password},
-    );
-    return result == null ? null : AndroidSigningKey.fromMap(result);
-  }
-
-  bool isSigningKeyInUse(AndroidSigningKey key) =>
-      _signingUses.containsKey(key.id);
-
-  Future<T> _whileUsingSigningKey<T>(
-    AndroidSigningKey key,
-    Future<T> Function() operation,
-  ) async {
-    _signingUses.update(key.id, (count) => count + 1, ifAbsent: () => 1);
-    try {
-      return await operation();
-    } finally {
-      final remaining = _signingUses[key.id]! - 1;
-      if (remaining == 0) {
-        _signingUses.remove(key.id);
-      } else {
-        _signingUses[key.id] = remaining;
-      }
-    }
-  }
-
-  Future<void> deleteApkSigningKey(AndroidSigningKey key) async {
-    if (isSigningKeyInUse(key)) {
-      throw PlatformException(
-        code: 'signing_key_busy',
-        message: '这把密钥正在用于重签，请在任务结束后再删除。',
-      );
-    }
-    await channel.invokeMethod<void>('deleteApkSigningKey', {
-      'keyId': key.id,
-      'expectedCertificateSha256': key.certificateSha256,
-      'expectedDefault': key.isDefault,
-    });
-  }
-
-  Future<AndroidResignResult> resignApk(
-    String file, {
-    required AndroidSigningKey key,
-    required String expectedSourceSha256,
-    String? packageName,
-  }) async => AndroidResignResult.fromMap(
-    (await channel.invokeMapMethod<Object?, Object?>('resignApk', {
-      'path': file,
-      'keyId': key.id,
-      'expectedSourceSha256': expectedSourceSha256,
-      'expectedCertificateSha256': key.certificateSha256,
-      'packageName': ?packageName,
-    }))!,
-  );
-
-  Future<bool> isAndroidPackageInstalled(String packageName) async {
-    final result = await channel.invokeMethod<bool>('isPackageInstalled', {
-      'packageName': packageName,
-    });
-    if (result == null) {
-      throw PlatformException(code: 'package_status', message: '无法检查应用安装状态。');
-    }
-    return result;
-  }
-
-  Future<AndroidPackageInfo> androidAppStatus({
-    String? packageName,
-    String? path,
-  }) async {
-    final result = await channel.invokeMapMethod<Object?, Object?>(
-      'androidAppStatus',
-      {'packageName': ?packageName, 'path': ?path},
-    );
-    if (result == null || result['packageName'] is! String) {
-      throw PlatformException(code: 'package_status', message: '无法读取应用版本。');
-    }
-    return AndroidPackageInfo.fromMap(result);
-  }
-
-  Future<void> openAndroidApp(String packageName) async => channel
-      .invokeMethod<void>('openAndroidApp', {'packageName': packageName});
-
-  /// Returns when the system UI closes, without implying uninstallation.
-  Future<void> uninstallAndroidApp(String packageName) async => channel
-      .invokeMethod<void>('uninstallAndroidApp', {'packageName': packageName});
-
-  Future<void> uninstallApplication(
-    InstalledApplication application, {
-    Map<String, String>? authorizationTarget,
-  }) async {
-    if (Platform.isLinux) {
-      if (application.path.isNotEmpty) {
-        await linux.uninstallAppImage(application.path);
-      } else {
-        await linux.uninstallPackage(
-          application.uninstallId!,
-          application.version,
-        );
-      }
-      return;
-    }
-    await channel.invokeMethod<void>('uninstallApplication', {
-      'path': application.path,
-      'bundleIdentifier': application.bundleIdentifier,
-      'uninstallId': application.uninstallId,
-      'version': application.version,
-      'name': application.names.firstOrNull ?? '',
-      'authorizationTarget': ?authorizationTarget,
-    });
-  }
-
-  Future<void> openApplicationSettings() =>
-      channel.invokeMethod<void>('openApplicationSettings');
-}
+part 'download_task.dart';
+part 'native_installer.dart';
 
 class DownloadManager extends ChangeNotifier {
   DownloadManager(
@@ -731,7 +32,8 @@ class DownloadManager extends ChangeNotifier {
     MacDownloadResolver? macResolver,
     this.maxConcurrentDownloads = 3,
     this.writeHistory,
-    this.locations,
+    DownloadLocations? locations,
+    this.loadLocations,
     this.copies,
     this.foreground,
     this.github,
@@ -739,6 +41,8 @@ class DownloadManager extends ChangeNotifier {
     this.installationPreferences,
     bool? readAndroidMetadata,
   }) : assert(maxConcurrentDownloads > 0),
+       assert(locations == null || loadLocations == null),
+       _locations = locations,
        readAndroidMetadata = readAndroidMetadata ?? Platform.isAndroid,
        client =
            client ??
@@ -766,7 +70,9 @@ class DownloadManager extends ChangeNotifier {
   // The original directory remains the fixed home for tasks.json and incoming
   // APK staging. Package locations can change independently.
   final Directory directory;
-  final DownloadLocations? locations;
+  final Future<DownloadLocations> Function()? loadLocations;
+  DownloadLocations? _locations;
+  DownloadLocations? get locations => _locations;
   final AndroidDownloadCopies? copies;
   final Map<String, CancelToken> _copyTokens = {};
   final AndroidDownloadForeground? foreground;
@@ -816,7 +122,7 @@ class DownloadManager extends ChangeNotifier {
     preferences: installationPreferences,
   );
   final Map<String, Future<void>> _running = {};
-  final _startingWindowsUpdates = <(String, String, String?, String?), Future<DownloadTask>>{};
+  final _startingDownloads = <Record, Future<DownloadTask>>{};
   final List<DownloadTask> tasks = [];
   List<DownloadEntry> get entries {
     final entries = <DownloadEntry>[
@@ -845,12 +151,17 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _persistence = Future.value();
   Object? _historyError;
   Future<void>? _restoring;
+  bool _disposed = false;
   bool _restored = false;
   bool _historyReadFailed = false;
   bool _historyRecovered = false;
   bool _restoreCheckFailed = false;
   List<int>? _pendingHistoryBackup;
-  String? get historyWarning => _historyReadFailed
+  bool get historyUnavailable => _historyReadFailed || _restoreCheckFailed;
+  String? get historyWarning =>
+      _historyReadFailed && loadLocations != null && locations == null
+      ? '下载目录暂时不可用，请刷新重试。'
+      : _historyReadFailed
       ? '暂时无法读取下载历史，原记录已保留，请刷新重试。'
       : _pendingHistoryBackup != null
       ? '部分下载记录损坏，原历史尚未完成备份，已暂停保存，请刷新重试。'
@@ -867,10 +178,14 @@ class DownloadManager extends ChangeNotifier {
   static const maxBytes = 4 * 1024 * 1024 * 1024;
   File get _index => File(p.join(directory.path, 'tasks.json'));
 
-  Future<void> flushHistory() => _persistence;
+  // Restoration can enqueue a repaired snapshot. Otherwise return the exact
+  // write already in flight, without deferring the lookup to a later turn.
+  Future<void> flushHistory() =>
+      _restoring?.then((_) => _persistence) ?? _persistence;
 
   @override
   void dispose() {
+    _disposed = true;
     foreground?.dispose();
     locations?.removeListener(notifyListeners);
     copies?.removeListener(notifyListeners);
@@ -882,13 +197,35 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> restore() {
-    if (_restored) return Future.value();
+    if (_restored || _disposed) return Future.value();
     return _restoring ??= _restore().whenComplete(() => _restoring = null);
   }
 
+  static List<Object?> _decodeHistory(List<int> bytes) {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! List) throw const FormatException('下载历史不是列表。');
+    return decoded;
+  }
+
   Future<void> _restore() async {
-    await directory.create(recursive: true);
-    final canonicalDirectory = await directory.resolveSymbolicLinks();
+    final String canonicalDirectory;
+    try {
+      // Resolve the original location before creating the history directory:
+      // its prior existence distinguishes upgrades from fresh installations.
+      if (loadLocations != null && locations == null) {
+        final loaded = await loadLocations!();
+        if (_disposed) return;
+        _locations = loaded..addListener(notifyListeners);
+      }
+      await copies?.refresh(validate: false);
+      if (_disposed) return;
+      await directory.create(recursive: true);
+      canonicalDirectory = await directory.resolveSymbolicLinks();
+    } on Exception {
+      _historyReadFailed = true;
+      if (!_disposed) notifyListeners();
+      return;
+    }
     var modifiedTimesChanged = false;
     List<int> original;
     try {
@@ -898,14 +235,14 @@ class DownloadManager extends ChangeNotifier {
       final missingCodes = Platform.isWindows ? [2, 3] : [2, 20];
       _historyReadFailed = !missingCodes.contains(error.osError?.errorCode);
       _restored = !_historyReadFailed;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
       return;
     }
     List<Object?> saved;
     try {
-      final decoded = jsonDecode(utf8.decode(original));
-      if (decoded is! List) throw const FormatException('下载历史不是列表。');
-      saved = decoded;
+      saved = original.length > 64 * 1024
+          ? await compute(_decodeHistory, original)
+          : _decodeHistory(original);
     } on FormatException {
       _pendingHistoryBackup = original;
       _historyRecovered = true;
@@ -914,8 +251,11 @@ class DownloadManager extends ChangeNotifier {
       return;
     }
     var invalidItems = false;
+    final existingIds = tasks.map((task) => task.id).toSet();
     final savedIds = <String>{};
+    final restored = <DownloadTask>[];
     for (final item in saved) {
+      if (_disposed) return;
       DownloadTask task;
       try {
         if (item is! Map) throw const FormatException('下载记录格式无效。');
@@ -935,8 +275,8 @@ class DownloadManager extends ChangeNotifier {
         invalidItems = true;
         continue;
       }
-      if (tasks.any((existing) => existing.id == task.id)) continue;
-      tasks.add(task);
+      if (existingIds.contains(task.id)) continue;
+      restored.add(task);
       final previousState = task.state;
       final interrupted = task.busy;
       final operationPackage = task.operationPackage;
@@ -1000,7 +340,7 @@ class DownloadManager extends ChangeNotifier {
           modifiedTimesChanged = true;
         }
         for (final package in DownloadPackage.values) {
-          if (await _updatePackageModifiedTime(task, package)) {
+          if (await _updatePackageModifiedTime(task, package, restoring: true)) {
             modifiedTimesChanged = true;
           }
         }
@@ -1008,6 +348,10 @@ class DownloadManager extends ChangeNotifier {
         _restoreCheckFailed = true;
       }
     }
+    // Publish a complete snapshot. A partially restored task must never be
+    // offered for installation, removal or retry during the startup scan.
+    if (_disposed) return;
+    tasks.addAll(restored);
     _restored = true;
     if (invalidItems) {
       _pendingHistoryBackup = original;
@@ -1034,13 +378,25 @@ class DownloadManager extends ChangeNotifier {
     _pendingHistoryBackup = null;
   }
 
+  Future<void> _waitForStartup() async {
+    if (loadLocations != null && locations == null) {
+      await restore();
+      if (locations == null) {
+        throw const FileSystemException('下载目录暂时不可用，请刷新重试。');
+      }
+    } else {
+      await _restoring;
+    }
+  }
+
   Future<void> refresh() {
     final pending = _refreshing;
     if (pending != null) return pending;
     if (Platform.isAndroid) installedApps.invalidate();
     final future =
         (() async {
-          if (_historyReadFailed) await restore();
+          if (_historyReadFailed || _restoring != null) await restore();
+          if (_disposed) return;
           if (_pendingHistoryBackup != null || _historyError != null) {
             _emit();
             await flushHistory();
@@ -1052,7 +408,7 @@ class DownloadManager extends ChangeNotifier {
         })().whenComplete(() {
           _refreshing = null;
           apkMetadataRevision++;
-          notifyListeners();
+          if (!_disposed) notifyListeners();
         });
     _refreshing = future;
     notifyListeners();
@@ -1063,6 +419,7 @@ class DownloadManager extends ChangeNotifier {
     DownloadTask task,
     DownloadPackage package, {
     bool allowBusy = false,
+    bool restoring = false,
   }) async {
     if (task.deleting ||
         !allowBusy && task.busy ||
@@ -1075,7 +432,7 @@ class DownloadManager extends ChangeNotifier {
     try {
       final stat = await File(path).stat();
       if (stat.type != FileSystemEntityType.file ||
-          !tasks.contains(task) ||
+          !restoring && !tasks.contains(task) ||
           task._operation != operation ||
           task.deleting ||
           !allowBusy && task.busy ||
@@ -1373,16 +730,7 @@ class DownloadManager extends ChangeNotifier {
         link.version == null) {
       throw const FormatException('请选择适用于 Windows 的更新安装器。');
     }
-    final key = (app.key, link.url, link.version, link.sha256);
-    return _startingWindowsUpdates.putIfAbsent(key, () async {
-      try {
-        final task = await _download(app.name, link, appKey: app.key, windowsUpdate: true);
-        unawaited(_openWindowsUpdateAfterTransfer(task));
-        return task;
-      } finally {
-        _startingWindowsUpdates.remove(key);
-      }
-    });
+    return _download(app.name, link, appKey: app.key, windowsUpdate: true);
   }
 
   Future<void> _openWindowsUpdateAfterTransfer(DownloadTask task) async {
@@ -1507,6 +855,52 @@ class DownloadManager extends ChangeNotifier {
     bool windowsUpdate = false,
     AndroidSigningKey? resignKey,
     String? resignPackageName,
+  }) {
+    // Identical requests can both pass the history lookup before the first
+    // task directory is ready. Only coalesce until the task is registered.
+    final request = (
+      appKey: appKey,
+      fallbackName: appKey == null ? appName : null,
+      url: link.url,
+      platform: link.platform,
+      architecture: link.architecture,
+      kind: link.kind,
+      version: link.version,
+      sha256: normalizeSha256(link.sha256),
+      channel: selfUpdateChannel,
+      windowsUpdate: windowsUpdate,
+      keyId: resignKey?.id,
+      packageName: resignPackageName,
+    );
+    return _startingDownloads.putIfAbsent(request, () async {
+      try {
+        final task = await _prepareDownload(
+          appName,
+          link,
+          appKey: appKey,
+          selfUpdateChannel: selfUpdateChannel,
+          windowsUpdate: windowsUpdate,
+          resignKey: resignKey,
+          resignPackageName: resignPackageName,
+          expectedSha256: request.sha256,
+        );
+        if (windowsUpdate) unawaited(_openWindowsUpdateAfterTransfer(task));
+        return task;
+      } finally {
+        _startingDownloads.remove(request);
+      }
+    });
+  }
+
+  Future<DownloadTask> _prepareDownload(
+    String appName,
+    DownloadLink link, {
+    required String? appKey,
+    required String? selfUpdateChannel,
+    required bool windowsUpdate,
+    required AndroidSigningKey? resignKey,
+    required String? resignPackageName,
+    required String? expectedSha256,
   }) async {
     if (heldClientKeys.contains(appKey) ||
         heldDistributionUrl(Uri.parse(link.url)) ||
@@ -1526,7 +920,7 @@ class DownloadManager extends ChangeNotifier {
         throw FormatException(error ?? '修改包名需同时选择重签密钥。');
       }
     }
-    final expectedSha256 = normalizeSha256(link.sha256);
+    await _waitForStartup();
     final existing = tasks
         .where(
           (t) =>
@@ -1556,7 +950,6 @@ class DownloadManager extends ChangeNotifier {
             await File(existing.filePath).exists())) {
       return existing;
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
     var fileName = p
         .basename(Uri.parse(link.url).path)
         .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -1564,11 +957,9 @@ class DownloadManager extends ChangeNotifier {
         !fileName.toLowerCase().endsWith('.${link.kind}')) {
       fileName = '${fileName.isEmpty ? 'huarunwin' : fileName}.${link.kind}';
     }
-    final root = await locations?.prepareDirectory() ?? directory;
-    final folder = Directory(p.join(root.path, id));
-    await folder.create(recursive: true);
+    final folder = await _createTaskDirectory();
     final task = DownloadTask(
-      id: id,
+      id: p.basename(folder.path),
       appName: appName,
       appKey: appKey,
       selfUpdateChannel: selfUpdateChannel,
@@ -1591,6 +982,15 @@ class DownloadManager extends ChangeNotifier {
     _emit();
     unawaited(_start(task));
     return task;
+  }
+
+  Future<Directory> _createTaskDirectory() async {
+    final root =
+        await locations?.prepareDirectory() ??
+        await directory.create(recursive: true);
+    // Concurrent downloads and imports can observe the same clock tick.
+    // Atomically reserve a unique directory before writing any files.
+    return root.createTemp('${DateTime.now().microsecondsSinceEpoch}-');
   }
 
   Future<void> retry(DownloadTask task) async {
@@ -1645,6 +1045,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> importFile(File file, {String? platform}) async {
+    await _waitForStartup();
     final target = platform ?? runningDownloadPlatform;
     final kinds = switch (target) {
       'macOS' => ['dmg', 'zip', 'pkg'],
@@ -1659,13 +1060,10 @@ class DownloadManager extends ChangeNotifier {
         '请选择 ${kinds.map((v) => v.toUpperCase()).join(' / ')} 安装包。',
       );
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final root = await locations?.prepareDirectory() ?? directory;
-    final folder = await Directory(p.join(root.path, id))
-        .create(recursive: true);
+    final folder = await _createTaskDirectory();
     final copied = await file.copy(p.join(folder.path, p.basename(file.path)));
     final task = DownloadTask(
-      id: id,
+      id: p.basename(folder.path),
       appName: p.basenameWithoutExtension(file.path),
       url: '',
       filePath: copied.path,
@@ -1683,6 +1081,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<DownloadTask> adoptAndroidApk(Map<Object?, Object?> entry) async {
+    await _waitForStartup();
     final id = entry['id'] as String;
     final path = entry['path'] as String;
     final file = File(path);
@@ -2248,9 +1647,11 @@ class DownloadManager extends ChangeNotifier {
           copies?.enabled == true &&
           task.platform == 'Android' &&
           task.kind == 'apk') {
-        await saveDownloadCopy(task);
+        // saveDownloadCopy marks the task and registers cancellation before
+        // its first await. SAF can now finish without holding a transfer slot.
+        unawaited(saveDownloadCopy(task));
       }
-      _emit();
+      if (!task.savingCopy) _emit();
     }
   }
 
@@ -2268,6 +1669,7 @@ class DownloadManager extends ChangeNotifier {
         task.isDerivedApk) {
       return;
     }
+    final target = service.treeUri;
     final token = CancelToken();
     _copyTokens[task.id] = token;
     task.savingCopy = true;
@@ -2280,7 +1682,12 @@ class DownloadManager extends ChangeNotifier {
           _pendingHistoryBackup != null) {
         throw const FormatException('下载记录尚未保存，请刷新后重试保存副本。');
       }
+      if (token.isCancelled) throw token.cancelError!;
       await foreground?.start(_foregroundProgress);
+      if (token.isCancelled) throw token.cancelError!;
+      if (target != service.treeUri) {
+        throw const FormatException('保存文件夹已更改，请重试保存副本。');
+      }
       final result = await service.save(
         id: task.id,
         path: task.filePath,
@@ -2766,6 +2173,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   void _emit() {
+    if (_disposed) return;
     notifyListeners();
     foreground?.update(_foregroundProgress);
     final previousWarning = historyWarning;

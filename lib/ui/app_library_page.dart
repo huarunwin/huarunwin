@@ -69,11 +69,20 @@ class _AppLibraryPageState extends State<AppLibraryPage>
       _uninstalling = false,
       _hasSnapshot = false;
   Future<void>? _checks, _refreshRequest;
+  bool _onlineRefreshRequested = false;
   String? _refreshError, _statusError, _uninstallStatus;
   String? _managedAppKey, _requestedAppKey;
 
   String? get _platform => runningDownloadPlatform;
   List<CatalogApp> get _apps => widget.controller.snapshot?.apps ?? const [];
+  String? get _catalogWarning =>
+      widget.controller.error ?? widget.controller.snapshot?.warning;
+  bool get _updateCheckIncomplete =>
+      widget.controller.snapshot == null ||
+      _catalogWarning != null ||
+      widget.manager.historyUnavailable ||
+      _statusError != null ||
+      _refreshError != null;
   int get _signature => Object.hashAll([
     widget.manager.apkMetadataRevision,
     for (final task in widget.manager.tasks)
@@ -127,6 +136,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
     if (oldWidget.active && !widget.active) {
       _generation++;
       _requestedAppKey = null;
+      _onlineRefreshRequested = false;
     }
     if (widget.active && (!oldWidget.active || dependenciesChanged)) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -187,14 +197,15 @@ class _AppLibraryPageState extends State<AppLibraryPage>
 
   Future<void> _refresh({bool online = true}) {
     if (!widget.active) return Future.value();
-    if (online) _requestedAppKey = _managedAppKey;
+    if (online) _onlineRefreshRequested = true;
     if (_refreshRequest case final pending?) return pending;
-    final request = _refreshLibrary(online: online);
-    _refreshRequest = request;
-    return request.whenComplete(() => _refreshRequest = null);
+    return _refreshRequest = _refreshLibrary().whenComplete(() {
+      _refreshRequest = null;
+      _onlineRefreshRequested = false;
+    });
   }
 
-  Future<void> _refreshLibrary({required bool online}) async {
+  Future<void> _refreshLibrary() async {
     setState(() {
       _refreshing = true;
       _refreshError = null;
@@ -209,19 +220,26 @@ class _AppLibraryPageState extends State<AppLibraryPage>
     } catch (_) {
       if (mounted) _refreshError = '部分文件状态未能刷新，已保留记录。';
     }
-    if (!mounted) return;
-    if (!widget.active) {
+    // A pull during a local scan upgrades it. A pull during the subsequent
+    // catalog/status read gets one online pass after that read finishes.
+    while (mounted && widget.active) {
+      final online = _onlineRefreshRequested;
+      if (online) _requestedAppKey = _managedAppKey;
+      if (online || widget.controller.snapshot == null) {
+        await widget.controller.load(refresh: online);
+      }
+      if (!mounted || !widget.active) break;
+      if (!online && _onlineRefreshRequested) continue;
       setState(() => _refreshing = false);
-      return;
+      _online = _online || online;
+      await _check();
+      if (!mounted || !widget.active || online || !_onlineRefreshRequested) {
+        return;
+      }
+      setState(() => _refreshing = true);
+      _generation++;
     }
-    if (online || widget.controller.snapshot == null) {
-      if (online) widget.controller.sources.retryPrimary();
-      await widget.controller.load(refresh: online, retrySources: false);
-    }
-    if (!mounted) return;
-    setState(() => _refreshing = false);
-    _online = _online || online;
-    await _check();
+    if (mounted) setState(() => _refreshing = false);
   }
 
   Future<void> _check() {
@@ -322,7 +340,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.manager,
+    listenable: Listenable.merge([widget.manager, widget.controller]),
     builder: (context, _) {
       final items = libraryItems(
         apps: _apps,
@@ -371,10 +389,14 @@ class _AppLibraryPageState extends State<AppLibraryPage>
             ? order
             : positions[a.id]!.compareTo(positions[b.id]!);
       });
+      final checking =
+          _checking ||
+          _refreshing ||
+          _section == LibrarySection.updates && widget.controller.loading;
       final notices = [
         widget.manager.historyWarning,
         widget.manager.downloadWarning,
-        _refreshError ?? _statusError ?? widget.controller.error,
+        _refreshError ?? _statusError ?? _catalogWarning,
       ].nonNulls;
       return Align(
         alignment: Alignment.topCenter,
@@ -494,7 +516,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
                     if (visible.isEmpty)
                       SliverFillRemaining(
                         hasScrollBody: false,
-                        child: (_checking || _refreshing) && query.isEmpty
+                        child: checking && query.isEmpty
                             ? const Center(
                                 child: CircularProgressIndicator(
                                   semanticsLabel: '正在检查应用库',
@@ -506,9 +528,9 @@ class _AppLibraryPageState extends State<AppLibraryPage>
                                     ? '没有匹配的应用'
                                     : switch (_section) {
                                         LibrarySection.updates =>
-                                          _statusError == null
-                                              ? '暂无可更新的应用'
-                                              : '更新检查未完成',
+                                          _updateCheckIncomplete
+                                              ? '更新检查未完成'
+                                              : '暂无可更新的应用',
                                         LibrarySection.installed =>
                                           '暂无已确认安装的应用',
                                         LibrarySection.pending => '暂无待安装的应用',
@@ -1319,7 +1341,8 @@ class _AppLibraryPageState extends State<AppLibraryPage>
                             checking: _refreshing || _checking,
                             warning:
                                 _refreshError ??
-                                (_statusCheckFailed ? _statusError : null),
+                                (_statusCheckFailed ? _statusError : null) ??
+                                _catalogWarning,
                             onOpenInstallation: (installed) =>
                                 _openInstallation(installed, context),
                             onUninstallInstallation: (installed) =>

@@ -8,6 +8,8 @@ import 'package:huarunwin/data/repository.dart';
 import 'package:huarunwin/data/site_models.dart';
 import 'package:huarunwin/main.dart';
 import 'package:huarunwin/services/app_controller.dart';
+import 'package:huarunwin/services/app_library.dart';
+import 'package:huarunwin/ui/app_library_page.dart';
 import 'package:huarunwin/ui/detail.dart';
 import 'package:huarunwin/ui/downloads_page.dart';
 import 'package:huarunwin/ui/licenses_page.dart';
@@ -31,6 +33,7 @@ class RefreshPages extends CatalogRepository {
 
   Completer<void>? pending;
   bool fail = false;
+  bool stale = false;
   int refreshes = 0;
   bool directoryPage = false;
 
@@ -43,7 +46,12 @@ class RefreshPages extends CatalogRepository {
   @override
   Future<CatalogSnapshot> catalog({String? core, bool refresh = false}) async {
     await _fetch(refresh);
-    return CatalogSnapshot(const [app], DateTime.now());
+    return CatalogSnapshot(
+      const [app],
+      DateTime.now(),
+      cached: stale,
+      warning: stale ? '目录联网失败，显示缓存。' : null,
+    );
   }
 
   @override
@@ -52,6 +60,8 @@ class RefreshPages extends CatalogRepository {
     return DetailSnapshot(
       AppDetails(app: app, description: '详情内容 $refreshes'),
       DateTime.now(),
+      cached: stale,
+      refreshFailed: stale,
     );
   }
 
@@ -257,6 +267,88 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('stale detail warns until an online refresh succeeds', (
+    tester,
+  ) async {
+    repository.stale = true;
+    await show(
+      tester,
+      DetailPage(app: app, controller: controller, downloads: downloads),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('详情内容 0'), findsOneWidget);
+    expect(find.textContaining('刷新失败'), findsOneWidget);
+    repository.stale = false;
+    await pull(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('刷新失败'), findsNothing);
+    expect(find.text('详情内容 1'), findsOneWidget);
+  });
+
+  for (final cached in [false, true]) {
+    testWidgets(
+      'manual refresh during a local scan reports catalog failure (cache=$cached)',
+      (tester) async {
+        repository.fail = !cached;
+        repository.stale = cached;
+        if (!cached) controller.snapshot = null;
+        await show(
+          tester,
+          AppLibraryPage(
+            controller: controller,
+            manager: downloads,
+            initialSection: LibrarySection.updates,
+          ),
+        );
+        expect(downloads.refreshing, isTrue);
+        await pull(tester);
+        downloads.finish();
+        await tester.pumpAndSettle();
+        expect(downloads.refreshCalls, 1);
+        expect(repository.refreshes, 1);
+        expect(find.text('更新检查未完成'), findsOneWidget);
+        expect(find.text('暂无可更新的应用'), findsNothing);
+        expect(
+          find.textContaining(cached ? '显示缓存' : '无法获取应用目录'),
+          findsOneWidget,
+        );
+        repository.fail = repository.stale = false;
+        await tester.tap(find.text('重试'));
+        await tester.pump();
+        downloads.finish();
+        await tester.pumpAndSettle();
+        expect(repository.refreshes, 2);
+        expect(find.text('更新检查未完成'), findsNothing);
+        expect(find.text('暂无可更新的应用'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('a pull after a local scan queues only one network refresh', (
+    tester,
+  ) async {
+    controller.snapshot = null;
+    repository.pending = Completer<void>();
+    await show(
+      tester,
+      AppLibraryPage(
+        controller: controller,
+        manager: downloads,
+        initialSection: LibrarySection.updates,
+      ),
+    );
+    downloads.finish();
+    await tester.pump();
+    expect(controller.loading, isTrue);
+    await pull(tester);
+    expect(repository.refreshes, 0);
+    repository.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.refreshes, 1);
+    expect(downloads.refreshCalls, 1);
+    expect(find.text('暂无可更新的应用'), findsOneWidget);
+  });
 
   testWidgets('failed and empty pages can be retried by pulling', (
     tester,

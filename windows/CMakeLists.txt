@@ -91,16 +91,19 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# Copy the native assets provided by the build.dart from all packages.
+# Flutter tests leave a host-only manifest with absolute paths beside the
+# libraries. The app uses flutter_assets/NativeAssetsManifest.json instead.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
-   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-   COMPONENT Runtime)
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime
+  PATTERN "native_assets.json" EXCLUDE)
 
-# Fully re-copy the assets directory on each build to avoid having stale files
-# from a previous install.
+# Windows reuses the runner directory. Also clear the test manifest left
+# by older builds when refreshing the Flutter assets.
 set(FLUTTER_ASSET_DIR_NAME "flutter_assets")
 install(CODE "
+  file(REMOVE \"${BUILD_BUNDLE_DIR}/native_assets.json\")
   file(REMOVE_RECURSE \"${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}\")
   " COMPONENT Runtime)
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
