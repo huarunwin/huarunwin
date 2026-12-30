@@ -31,4 +31,3 @@ GitHub App 已开启 Device Flow，并只授予目标仓库的 Issues 写入权�
 ## 清理
 
 删除分享页面中的本地记录会直接改写 `measurements.json`。清除应用数据会由操作系统删除整个应用支持目录。GitHub 已创建的 Issue、浏览器缓存和 GitHub token 不会由删除测速记录自动撤回，token 可以在 GitHub 账户设置中撤销。
-
