@@ -157,3 +157,9 @@ Fork 的 `lib/embedded.dart` 初始化原生桥、独立 Riverpod 容器、Drift
 Android 复用 Fork 的 Activity 插件、ServiceState、common、core 和 service 模块。VPN 与本机代理由同一状态机选择，下载服务独立。通知与导入链接进入代理页，APK 仍交给安装流程。旧版代理通道、调度和 VPN 服务不注册。Concord 固定源码、JNI 和内置资源的构建方式见[运行与构建](development.md)。
 
 代理文件和数据库位于应用私有文件目录的 `flclash_module/`。临时文件、缓存和不参与备份的流量缓冲区也使用各自的同名子目录。Flutter 偏好键以 `flclash_module.` 开头，原生服务读取对应的 `flutter.flclash_module.` 键。系统备份排除代理目录和 Flutter 共享偏好文件。模块只清理自己的数据，旧宿主和试验版代理数据留在原处。详见[独立初始化与数据范围](proxy-dashboard.md#独立初始化与数据范围)。权限、证书和备份影响见[隐私说明](privacy.md#android-代理)。
+
+## 客户端分发安全提示
+
+2026-12-30 根据 [FakeClash 调查](https://fakeclash.com/report/)，对 Clash Plus 和 Novexura 的 iOS Clash Meta 暂停分发。目录以稳定的客户端标识和网页的 `data-client-security` 识别高危记录。旧 HTML、离线缓存与历史下载也适用。详情在本机显示处置建议，已安装应用和已保存文件由用户决定是否卸载及删除。被仿冒项目的 `impersonated` 提醒保留正常下载。
+
+下载管理器复核任务来源、已知包名和留存的 Android 1.2.7 样本摘要。摘要一致可确认文件身份，未命中不能证明文件安全。更新版本或重新上架不会自动解除限制。调整名单时同步复核目录解析、应用库、下载任务及各平台交接入口。

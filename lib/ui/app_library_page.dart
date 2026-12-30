@@ -795,6 +795,7 @@ class _AppLibraryPageState extends State<AppLibraryPage>
     BuildContext? pageContext,
     ValueChanged<DownloadEntry>? onInstall,
   }) {
+    if (item.securityHold) return const Text('高危 · 停止使用');
     final managing = pageContext != null;
     final active = item.activeTasks;
     if (active.isNotEmpty) {

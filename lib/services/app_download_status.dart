@@ -140,7 +140,7 @@ Future<AppDownloadStatus?> readAppDownloadStatus(
   bool refresh = false,
   Map<String, AppDownloadStatus?>? androidPackages,
 }) async {
-  if (!app.supportsLibrary || app.withdrawn) return null;
+  if (!app.supportsLibrary || app.unavailable) return null;
   if (['macOS', 'Windows', 'Linux'].contains(platform)) {
     try {
       final installed = await manager.installedApps.find(

@@ -160,7 +160,7 @@ class AppLibraryOverview extends StatelessWidget {
                         spacing: 12,
                         runSpacing: 4,
                         children: [
-                          if (installation.canOpenApplication)
+                          if (!item.securityHold && installation.canOpenApplication)
                             TextButton(
                               onPressed: () => onOpenInstallation(installation),
                               child: const Text('打开'),

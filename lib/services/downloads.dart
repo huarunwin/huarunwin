@@ -168,7 +168,15 @@ class DownloadTask {
     if (wantsResign && !removedPackages.contains(DownloadPackage.resigned))
       DownloadPackage.resigned,
   ];
+  bool get securityHold =>
+      heldClientKeys.contains(appKey) ||
+      heldDistributionUrl(Uri.tryParse(url) ?? Uri()) ||
+      libraryPackageName == 'com.fluxflux.fluxflux' ||
+      _androidInspectionSha256 == heldApkDigest ||
+      sha256?.toLowerCase() == heldApkDigest ||
+      verifiedSha256?.toLowerCase() == heldApkDigest;
   bool canInstallPackageOn(String? running, DownloadPackage package) =>
+      !securityHold &&
       running == 'Android' &&
       platform == running &&
       kind == 'apk' &&
@@ -230,7 +238,8 @@ class DownloadTask {
             packageAvailable &&
             !busy &&
             [DownloadState.downloaded, DownloadState.handedOff].contains(state)
-      : packageAvailable &&
+      : !securityHold &&
+            packageAvailable &&
             resignReady &&
             !checking &&
             platform == running &&
@@ -253,6 +262,7 @@ class DownloadTask {
                     ].contains(state) &&
                     kind == 'appimage');
   bool get canHandOff =>
+      !securityHold &&
       packageAvailable &&
       resignReady &&
       !checking &&
@@ -1498,6 +1508,11 @@ class DownloadManager extends ChangeNotifier {
     AndroidSigningKey? resignKey,
     String? resignPackageName,
   }) async {
+    if (heldClientKeys.contains(appKey) ||
+        heldDistributionUrl(Uri.parse(link.url)) ||
+        link.sha256?.toLowerCase() == heldApkDigest) {
+      throw const FormatException(clientRiskMessage);
+    }
     if (!link.isDownloadable || Uri.parse(link.url).scheme != 'https') {
       throw const FormatException('此入口需要在官方页面打开。');
     }
@@ -1579,6 +1594,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> retry(DownloadTask task) async {
+    if (task.securityHold) throw const FormatException(clientRiskMessage);
     if (task.busy ||
         task.savingCopy ||
         task.deleting ||
@@ -1899,6 +1915,9 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> _start(DownloadTask task) {
+    if (task.securityHold) {
+      return Future.error(const FormatException(clientRiskMessage));
+    }
     if (_running[task.id] case final running?) return running;
     final job = _QueuedDownload(task);
     final signingKey = task.resignKey;
@@ -2134,12 +2153,16 @@ class DownloadManager extends ChangeNotifier {
           resource: task.kind == 'resource',
           sha256: task.sha256,
           verify: () async {
-            if (task.sha256 == null) return;
+            if (task.sha256 == null && task.kind != 'apk') return;
             task.state = DownloadState.verifying;
             _emit();
             final digest = await compute(packageSha256, partial.path);
             if (cancelToken.isCancelled) throw cancelToken.cancelError!;
-            if (digest != task.sha256) {
+            if (digest == heldApkDigest) {
+              task.verifiedSha256 = digest;
+              throw const FormatException(clientRiskMessage);
+            }
+            if (task.sha256 != null && digest != task.sha256) {
               task.verifiedSha256 = null;
               task.packageAvailable = false;
               throw const FormatException('SHA-256 校验不一致，安装包已丢弃，请重新下载。');
@@ -2161,6 +2184,7 @@ class DownloadManager extends ChangeNotifier {
         task.packageAvailable = true;
         task.originalAvailable = true;
         await _captureApkIdentity(task, DownloadPackage.original);
+        if (task.securityHold) throw const FormatException(clientRiskMessage);
         await _updatePackageModifiedTime(
           task,
           DownloadPackage.original,
@@ -2177,7 +2201,8 @@ class DownloadManager extends ChangeNotifier {
     } catch (error) {
       outcome = cancelToken.isCancelled
           ? DownloadState.cancelled
-          : task.wantsResign &&
+          : !task.securityHold &&
+                task.wantsResign &&
                 task.originalAvailable &&
                 task.verifiedSha256 != null
           ? DownloadState.downloaded
@@ -2217,6 +2242,7 @@ class DownloadManager extends ChangeNotifier {
       task.cancelToken = null;
       task.state = outcome;
       if (outcome == DownloadState.downloaded &&
+          !task.securityHold &&
           !resumeResign &&
           !cancelToken.isCancelled &&
           copies?.enabled == true &&
@@ -2229,6 +2255,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> saveDownloadCopy(DownloadTask task) async {
+    if (task.securityHold) throw const FormatException(clientRiskMessage);
     final service = copies;
     if (service == null ||
         task.busy ||
@@ -2290,6 +2317,7 @@ class DownloadManager extends ChangeNotifier {
       throw const FormatException('原始 APK 的 SHA-256 已变化，请重新下载后重签。');
     }
     task.verifiedSha256 = original;
+    if (task.securityHold) throw const FormatException(clientRiskMessage);
     _emit();
     var output = File(task.resignedFilePath);
     // A previous interrupted operation may have left an unpublished output.
@@ -2540,6 +2568,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> shareApk(DownloadTask task, DownloadPackage package) async {
+    if (task.securityHold) throw const FormatException(clientRiskMessage);
     if (!tasks.contains(task) ||
         task.busy ||
         task.deleting ||
@@ -2596,6 +2625,12 @@ class DownloadManager extends ChangeNotifier {
         throw PlatformException(code: 'resign', message: '重签副本的证书已变化，请重新重签。');
       }
       task._androidInspectionSha256 = info.fileSha256;
+      if (task.securityHold) {
+        throw PlatformException(
+          code: 'security_hold',
+          message: clientRiskMessage,
+        );
+      }
       task._androidInspectionPackage = selected;
       task.error = info.isDowngrade ? info.downgradeMessage : null;
       task.androidInstallErrorDetails = info.isDowngrade

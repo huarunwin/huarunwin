@@ -25,6 +25,11 @@ Future<void> openLink(
   final uri = Uri.tryParse(url);
   if (uri == null || !['https', 'http'].contains(uri.scheme)) return;
   try {
+    if (heldDistributionUrl(uri)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text(clientRiskMessage)));
+      return;
+    }
     if (SiteRoutes.isCorrection(uri)) {
       await Navigator.push(
         context,

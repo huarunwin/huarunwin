@@ -22,7 +22,8 @@ class SiteHtmlParser {
     if (value == null || value.trim().isEmpty) return null;
     try {
       final uri = base.resolve(value.trim());
-      if (!['https', 'http'].contains(uri.scheme) ||
+      if (heldDistributionUrl(uri) ||
+          !['https', 'http'].contains(uri.scheme) ||
           uri.host.isEmpty ||
           uri.userInfo.isNotEmpty) {
         return null;
@@ -204,9 +205,11 @@ class SiteHtmlParser {
         ratingChange7Days: storeMetric(const ['7日评分变化', '7日变化'], signed: true),
         starNote: stars?.attributes['title'],
         ratingNote: storeNote,
+        securityHold: card.attributes['data-client-security'] == 'high-risk',
         withdrawn:
-            card.classes.contains('app-card-withdrawn') ||
-            card.attributes['data-withdrawn'] == 'true',
+            card.attributes['data-client-security'] != 'high-risk' &&
+            (card.classes.contains('app-card-withdrawn') ||
+                card.attributes['data-withdrawn'] == 'true'),
       );
     }
     if (apps.isEmpty) {
@@ -391,7 +394,13 @@ class SiteHtmlParser {
       starNote: summary.starNote,
       ratingNote: summary.ratingNote,
       withdrawn: withdrawn,
+      securityHold:
+          summary.securityHold ||
+          doc.querySelector('[data-client-security="high-risk"]') != null,
     );
+    if (app.highRisk) {
+      return AppDetails(app: app, description: clientRiskMessage);
+    }
     final selectedPlatform = text(doc.querySelector('.detail-platform-picker'));
     final currentPlatform = selectedPlatform.isNotEmpty
         ? selectedPlatform
@@ -477,7 +486,9 @@ class SiteHtmlParser {
       downloads: links.values.toList(),
       facts: facts,
       notices: doc
-          .querySelectorAll('.detail-notice')
+          .querySelectorAll(
+            '.detail-notice, [data-client-security="impersonated"]',
+          )
           .map(text)
           .where((v) => v.isNotEmpty)
           .toList(),
@@ -600,7 +611,7 @@ class SiteHtmlParser {
   }
 
   List<CatalogRelease> releases(String source, CatalogApp app) {
-    if (app.withdrawn || !app.type.hasAppPage) return const [];
+    if (app.unavailable || !app.type.hasAppPage) return const [];
     final document = html.parse(source);
     final root = document.querySelector('[data-client-releases="1"]');
     if (root == null || root.attributes['data-app-slug'] != app.id) {

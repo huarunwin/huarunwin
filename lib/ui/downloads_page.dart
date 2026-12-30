@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/models.dart' show clientRiskMessage;
 import '../services/downloads.dart';
 import '../services/download_platform.dart';
 import '../services/github_releases.dart';
@@ -292,6 +293,25 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   Widget _task(DownloadTask task, {DownloadPackage? package}) {
     final colors = Theme.of(context).colorScheme;
+    if (task.securityHold) {
+      return SurfacePanel(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('高危 · ${task.appName}', style: TextStyle(color: colors.error)),
+            if (package != null) Text(task.packageLabel(package)),
+            const Text(clientRiskMessage),
+            OutlinedButton(
+              onPressed: task.busy || task.deleting || task.savingCopy
+                  ? null
+                  : () => _remove(task, package: package),
+              child: const Text('删除下载'),
+            ),
+          ],
+        ),
+      );
+    }
     final isApk = package != null;
     final selected = package ?? task.defaultPackage;
     final isOperation = !isApk || selected == task.operationPackage;

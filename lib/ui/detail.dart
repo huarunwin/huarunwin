@@ -206,7 +206,7 @@ class _DetailPageState extends State<DetailPage> {
             ),
           if (description.isNotEmpty)
             DetailSection(
-              title: '应用介绍',
+              title: detail.app.highRisk ? '高危 · 订阅链接可能已泄露' : '应用介绍',
               child: DetailText(description, maxLines: 7),
             ),
           if (detail.communityLinks.isNotEmpty)
@@ -245,7 +245,10 @@ class _DetailPageState extends State<DetailPage> {
                 ],
               ),
             ),
-          DetailSection(title: '官方渠道', child: _channels(detail)),
+          DetailSection(
+            title: detail.app.highRisk ? '风险来源' : '官方渠道',
+            child: _channels(detail),
+          ),
         ];
         return _scrollPage([
           SliverList.list(
@@ -278,19 +281,23 @@ class _DetailPageState extends State<DetailPage> {
                     context,
                     MaterialPageRoute<void>(
                       builder: (_) => SitePage(
-                        url: detail.app.url,
+                        url: detail.app.highRisk
+                            ? 'https://huarun.win/articles/proxy-client-security'
+                            : detail.app.url,
                         controller: widget.controller,
                         downloads: widget.downloads,
                       ),
                     ),
                   ),
                   icon: const Icon(Icons.menu_book_outlined, size: 18),
-                  label: const Text('完整指南、来源与关联阅读'),
+                  label: Text(detail.app.highRisk ? '安全公告与处理步骤' : '完整指南、来源与关联阅读'),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                '${snapshot.cached ? '缓存内容 · ' : ''}来自 huarun.win · ${snapshot.fetchedAt.toLocal().toString().substring(0, 16)}',
+                detail.app.highRisk
+                    ? '本地安全提示 · 2026-12-30'
+                    : '${snapshot.cached ? '缓存内容 · ' : ''}来自 huarun.win · ${snapshot.fetchedAt.toLocal().toString().substring(0, 16)}',
                 style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
               ),
             ],
@@ -329,10 +336,11 @@ class _DetailPageState extends State<DetailPage> {
                           loading: loading,
                           onPressed: refresh,
                         ),
-                        ShareLinkButton(
-                          url: widget.app.url,
-                          title: widget.app.name,
-                        ),
+                        if (!widget.app.highRisk)
+                          ShareLinkButton(
+                            url: widget.app.url,
+                            title: widget.app.name,
+                          ),
                       ],
                     ),
                   ),
@@ -368,7 +376,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _primaryAction(AppDetails detail, {required bool compact}) {
     final colors = Theme.of(context).colorScheme;
-    final style = compact && !detail.app.withdrawn
+    final style = compact && !detail.app.unavailable
         ? FilledButton.styleFrom(
             backgroundColor: colors.primary,
             foregroundColor: colors.onPrimary,
@@ -382,11 +390,11 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ).merge(downloadButtonStyle(context))
         : downloadButtonStyle(context);
-    if (detail.app.withdrawn) {
+    if (detail.app.unavailable) {
       return FilledButton(
         onPressed: null,
         style: style,
-        child: const Text('已下架'),
+        child: Text(detail.app.unavailableLabel),
       );
     }
     if (detail.app.isSelf) {
@@ -437,7 +445,13 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Widget _channels(AppDetails detail) {
-    if (detail.app.withdrawn) {
+    if (detail.app.highRisk) {
+      return TextButton(
+        onPressed: () => openLink(context, 'https://fakeclash.com/report/'),
+        child: const Text('查看安全调查报告'),
+      );
+    }
+    if (detail.app.unavailable) {
       return const Text('该应用已下架，保留页面供查阅历史资料。');
     }
     return Column(
@@ -482,7 +496,7 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   void _showDownloadChoices(AppDetails detail) {
-    if (detail.app.withdrawn) return;
+    if (detail.app.unavailable) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

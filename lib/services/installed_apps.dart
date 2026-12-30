@@ -83,7 +83,7 @@ class InstalledApplications extends ChangeNotifier {
     bool refresh = false,
   }) async {
     if (!app.supportsLibrary ||
-        app.withdrawn ||
+        app.unavailable ||
         !['macOS', 'Android', 'Windows', 'Linux'].contains(platform) ||
         !app.platforms.contains(platform)) {
       return const [];

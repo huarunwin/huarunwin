@@ -1,3 +1,25 @@
+// Reviewed distribution holds, 2026-12-30. See https://fakeclash.com/report/
+const heldClientKeys = {'client:clash-plus', 'client:clash-meta'};
+const clientRiskMessage = '该应用可能向第三方发送完整订阅链接。请停止使用并卸载，联系服务商重置导入过的订阅链接和节点凭据。';
+const heldApkDigest =
+    '81538a75755df62dfe14799ae51471c924729c1e82f97849e3483ec4348d37b1';
+
+bool heldDistributionUrl(Uri uri) {
+  final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+  if (RegExp(r'(^|\.)(clashplus\.io|novexura\.com|vextralis\.com)$')
+      .hasMatch(host)) {
+    return true;
+  }
+  if (host != 'apps.apple.com' && host != 'itunes.apple.com') return false;
+  return uri.pathSegments.any(
+        (part) =>
+            const {'id6774378761', 'id6809623222'}.contains(part.toLowerCase()),
+      ) ||
+      (uri.queryParametersAll['id'] ?? const <String>[]).any(
+        const {'6774378761', '6809623222'}.contains,
+      );
+}
+
 enum ApplicationType {
   client('client', '客户端', 'apps', '支持平台'),
   server('server', '服务端', 'servers', '运行环境'),
@@ -79,6 +101,7 @@ class CatalogApp {
     this.starNote,
     this.ratingNote,
     this.withdrawn = false,
+    this.securityHold = false,
   });
 
   final String id, name, url, description, core, source, price;
@@ -89,7 +112,13 @@ class CatalogApp {
   final List<String> environments, badges;
   bool get isClient => type == ApplicationType.client;
   bool get isSelf => type.hasAppPage && id == 'huarunwin';
-  bool get supportsLibrary => type.hasAppPage && !isSelf;
+  // Device caches and previously published HTML can predate the hold.
+  final bool securityHold;
+  bool get highRisk =>
+      isClient && (securityHold || heldClientKeys.contains(key));
+  bool get unavailable => highRisk || withdrawn;
+  String get unavailableLabel => highRisk ? '高危 · 暂停下载' : '已下架';
+  bool get supportsLibrary => type.hasAppPage && !isSelf && !highRisk;
   String get key => '${type.value}:$id';
   final String? icon;
   final String? sourceCategory, priceCategory, starNote, ratingNote;
@@ -158,6 +187,7 @@ class CatalogApp {
     'starNote': starNote,
     'ratingNote': ratingNote,
     'withdrawn': withdrawn,
+    if (securityHold) 'securityHold': true,
   };
   factory CatalogApp.fromJson(Map<String, dynamic> json) => CatalogApp(
     id: json['id'] as String,
@@ -189,6 +219,7 @@ class CatalogApp {
     starNote: json['starNote'] as String?,
     ratingNote: json['ratingNote'] as String?,
     withdrawn: json['withdrawn'] == true,
+    securityHold: json['securityHold'] == true,
   );
 }
 

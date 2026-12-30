@@ -90,7 +90,7 @@ Future<LibraryStatusResult> readLibraryStatus({
         (app) =>
             platform != null &&
             app.supportsLibrary &&
-            !app.withdrawn &&
+            !app.unavailable &&
             (app.platforms.contains(platform) || app.key == requestedAppKey),
       )
       .toList();
@@ -204,6 +204,8 @@ class LibraryItem {
 
   List<DownloadTask> get tasks =>
       files.map((file) => file.task).toSet().toList();
+  bool get securityHold =>
+      app?.highRisk == true || files.any((file) => file.task.securityHold);
   Set<String> get taskIds => tasks.map((task) => task.id).toSet();
   List<DownloadTask> get activeTasks =>
       tasks.where((task) => task.busy).toList();
@@ -274,7 +276,7 @@ class LibraryItem {
         ? null
         : detail?.versionForPlatform(platform!);
     return detail?.app.key == app?.key &&
-            detail?.app.withdrawn == false &&
+            detail?.app.unavailable == false &&
             local != null &&
             available != null &&
             hasNewerVersion(local, available)

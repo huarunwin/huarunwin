@@ -148,7 +148,7 @@ class GitHubReleaseResolver {
   }
 
   static Uri? sourceFor(AppDetails detail, String platform) {
-    if (detail.app.withdrawn ||
+    if (detail.app.unavailable ||
         !detail.app.platforms.contains(platform) ||
         !['macOS', 'Windows', 'Linux', 'Android'].contains(platform)) {
       return null;

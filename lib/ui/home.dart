@@ -1509,7 +1509,7 @@ class _HomePageState extends State<HomePage> {
       : '${app.type.environmentLabel}：${app.environments.join(' · ')}';
 
   bool _hasDownloadAction(CatalogApp app) =>
-      !app.withdrawn && app.supportsLibrary && app.platforms.isNotEmpty;
+      !app.unavailable && app.supportsLibrary && app.platforms.isNotEmpty;
 
   Widget _appListItem(CatalogApp app) {
     final metrics = _showTrailingMetrics(app) ? _sortMetadata(app) : null;
@@ -1524,12 +1524,12 @@ class _HomePageState extends State<HomePage> {
             onStarted: _showDownloads,
           )
         : Pill(
-            app.withdrawn
-                ? '已下架'
+            app.unavailable
+                ? app.unavailableLabel
                 : app.price.isEmpty
                 ? '查看详情'
                 : app.price,
-            accent: !app.withdrawn && app.priceCategory == '免费',
+            accent: !app.unavailable && app.priceCategory == '免费',
           );
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -1570,7 +1570,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          app.description,
+                          app.highRisk ? clientRiskMessage : app.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -1626,13 +1626,13 @@ class _HomePageState extends State<HomePage> {
     final compact = MediaQuery.sizeOf(context).width < compactLayoutBreakpoint;
     final environment = _appEnvironment(app);
     final hasDownload = _hasDownloadAction(app);
-    final priceLabel = app.withdrawn
-        ? '已下架'
+    final priceLabel = app.unavailable
+        ? app.unavailableLabel
         : hasDownload
         ? ''
         : app.price;
-    final subtitle = compact && app.withdrawn
-        ? '已下架 · ${_appSubtitle(app)}'
+    final subtitle = compact && app.unavailable
+        ? '${app.unavailableLabel} · ${_appSubtitle(app)}'
         : _appSubtitle(app);
     return SurfacePanel(
       key: ValueKey('android-app-${app.key}'),
@@ -1710,7 +1710,7 @@ class _HomePageState extends State<HomePage> {
                   if (app.description.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     Text(
-                      app.description,
+                      app.highRisk ? clientRiskMessage : app.description,
                       maxLines: expanded ? 3 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: secondary,
@@ -1816,7 +1816,7 @@ class _HomePageState extends State<HomePage> {
               if (app.description.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                  app.description,
+                  app.highRisk ? clientRiskMessage : app.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1840,12 +1840,12 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
-                  if (app.withdrawn ||
+                  if (app.unavailable ||
                       !hasDownload && app.price.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        app.withdrawn ? '已下架' : app.price,
+                        app.unavailable ? app.unavailableLabel : app.price,
                         style: TextStyle(
                           fontSize: 11,
                           color: colors.onSurfaceVariant,
@@ -1869,12 +1869,12 @@ class _HomePageState extends State<HomePage> {
   Widget _appCard(CatalogApp app, {bool bounded = true}) {
     final colors = Theme.of(context).colorScheme;
     final priceTag = Pill(
-      app.withdrawn
-          ? '已下架'
+      app.unavailable
+          ? app.unavailableLabel
           : app.price.isEmpty
           ? '查看详情'
           : app.price,
-      accent: !app.withdrawn && app.price == '免费',
+      accent: !app.unavailable && app.price == '免费',
     );
     final download = _hasDownloadAction(app)
         ? AppDownloadButton(
@@ -1927,7 +1927,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 17),
               Text(
-                app.description,
+                app.highRisk ? clientRiskMessage : app.description,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

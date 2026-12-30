@@ -175,7 +175,7 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
       if (!mounted || request != _statusRequest) return;
       final version = detail.versionForPlatform(platform);
       if (detail.app.key != widget.app.key ||
-          detail.app.withdrawn ||
+          detail.app.unavailable ||
           version == null ||
           !hasNewerVersion(installedVersion, version)) {
         return;
@@ -493,7 +493,9 @@ class _AppDownloadButtonState extends State<AppDownloadButton>
     AppDetails? detail;
     try {
       detail = await widget.loadDetails();
-      if (detail.app.withdrawn) throw const FormatException('这个应用已下架。');
+      if (detail.app.unavailable) {
+        throw FormatException(detail.app.unavailableLabel);
+      }
       if (!mounted) return;
       if (detail.app.platforms.isEmpty) {
         throw const FormatException('暂未确认支持的平台，请使用官方渠道。');

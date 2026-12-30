@@ -328,7 +328,7 @@ class MacDownloadResolver {
     AppDetails detail,
     String platform,
   ) async {
-    if (detail.app.withdrawn || !detail.app.platforms.contains(platform)) {
+    if (detail.app.unavailable || !detail.app.platforms.contains(platform)) {
       return [];
     }
     final kinds = switch (platform) {
@@ -356,7 +356,7 @@ class MacDownloadResolver {
   }
 
   Future<MacDownloadOptions> resolve(AppDetails detail) async {
-    if (detail.app.withdrawn || !detail.app.platforms.contains('macOS')) {
+    if (detail.app.unavailable || !detail.app.platforms.contains('macOS')) {
       return const MacDownloadOptions();
     }
     final packages = detail.downloads

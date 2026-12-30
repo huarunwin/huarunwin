@@ -321,6 +321,12 @@ class CatalogRepository {
         uri.pathSegments.last != app.id) {
       throw const PageFormatException('应用详情地址无效。');
     }
+    if (app.highRisk) {
+      return DetailSnapshot(
+        AppDetails(app: app, description: clientRiskMessage),
+        DateTime.now(),
+      );
+    }
     final cacheParts = [
       'details',
       if (!app.isClient) app.type.value,
@@ -382,7 +388,7 @@ class CatalogRepository {
     CatalogApp app, {
     bool refresh = false,
   }) async {
-    if (!app.type.hasAppPage || app.withdrawn) return const [];
+    if (!app.type.hasAppPage || app.unavailable) return const [];
     final uri = Uri.parse(app.url);
     if (uri.scheme != 'https' ||
         uri.host != 'huarun.win' ||

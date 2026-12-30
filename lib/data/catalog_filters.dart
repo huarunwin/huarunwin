@@ -121,7 +121,7 @@ List<CatalogApp> filterCatalog(
   }).toList();
   matches.sort((left, right) {
     final a = left.$2, b = right.$2;
-    final withdrawn = (a.withdrawn ? 1 : 0) - (b.withdrawn ? 1 : 0);
+    final withdrawn = (a.unavailable ? 1 : 0) - (b.unavailable ? 1 : 0);
     if (withdrawn != 0) return withdrawn;
     final order = switch (sort) {
       CatalogSort.comprehensive => a.type.index.compareTo(b.type.index),
