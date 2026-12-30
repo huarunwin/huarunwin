@@ -13,6 +13,7 @@
 | [内容来源与静态镜像](content-sources.md) | 来源切换、GH-Proxy 图片与文件加速、HTML 版本资料、缓存隔离与镜像同步 |
 | [安装流程](installation.md) | Android 安装与重签、Linux 客户端运行与软件包安装、Windows 系统交接、Mac 管理员助手及各平台卸载 |
 | [发布与许可](releasing.md) | GitHub Actions、Android 自托管 runner、分发、项目与第三方许可、图标生成 |
+| [英国公司持有与美区 iOS 发行预算](uk-company-and-ios-budget.md) | 四家中介首年及续年比价、YCF 代办与自办分工、大陆居民受理情况、YCF 与 1st Formations 案例、资质核查、英文询价模板、年度申报清单和独立的 Apple 会员预算 |
 | [客户端自身更新](self-updating.md) | Hub 安装包配置、应用内下载、各平台更新安装与恢复限制 |
 | [客户端隐私说明](privacy.md) | 客户端网络请求、本机数据、权限与删除方式 |
 | [验证记录](verification.md) | 历次实现记录、检查命令、验证结果及覆盖限制 |
