@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-31 ONQ 客户端本机验证
+
+- Flutter 静态分析通过。ONQ 与代理嵌入相关测试 13 项通过，覆盖节点名和订阅域名过滤、轮次与选择记忆、取消授权、缺少安全存储、模拟 Issue 回执和窄屏取消确认。隐私检查器的 7 项测试与 FlClash 固定版本检查通过。
+- 在 macOS Debug 实例从设置进入「网络质量分享」，检查空记录说明。GitHub 真实设备码接口返回了有效的授权地址。两份模拟 Issue 正文分别隐藏和包含示例域名，均通过 ONQ 投稿 Schema 校验。没有使用真实订阅测速、完成个人账户授权或创建公开 Issue。
+- 本机默认路径下的 Debug 和 Release 构建分别有 6 个、2 个条目命中个人目录检查，不能用于分发。使用无个人信息的临时源码目录、原依赖锁和 Go 1.27.3，按 arm64 单架构构建，临时 Xcode 配置启用 `DEPLOYMENT_POSTPROCESSING` 和 `STRIP_INSTALLED_PRODUCT`，`STRIP_STYLE` 取 `debugging`。重建后的应用通过本地签名校验和 390 个条目的隐私检查。仅验证该构建，未改全局配置、发布工作流或检查规则，未发布安装包。
+
 ## 2026-12-29 发布候选 pre.75
 
 [主仓 abba8d0](https://github.com/huarunwin/huarunwin/commit/abba8d0eb89c64851e8e1e3d55f067092fb31d18) · [Actions #75](https://github.com/huarunwin/huarunwin/actions/runs/52541388121)。相对 #74 只改工作流与开发文档。为解决托管机连续未分配，本轮临时选择 GitHub 托管 Intel Mac，已确认两份 DMG 和总检查均开始执行，随后删除临时变量并核对恢复默认配置。客户端 `main` 与 `dev` 同步，只触发一次 `dev` 构建。

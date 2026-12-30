@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:fl_clash/enum/enum.dart' show DelayTestPhase;
 import 'package:fl_clash/models/models.dart' show Group, Proxy;
 import 'package:fl_clash/providers/app.dart';
@@ -24,6 +26,7 @@ final class OnqProbeAdapter {
   ProviderSubscription<Map<String, DelayTestPhase>>? _pendingSubscription;
   Set<String>? _keys;
   DateTime? _startedAt;
+  (int?, DateTime?)? _revision;
 
   bool get attached => _container != null;
 
@@ -49,10 +52,13 @@ final class OnqProbeAdapter {
   void _onPendingChanged(Map<String, DelayTestPhase> next) {
     if (_container == null) return;
     if (next.isNotEmpty && _keys == null) {
+      final profile = _container!.read(currentProfileProvider);
+      _revision = (profile?.id, profile?.lastUpdateDate);
       _keys = next.keys.toSet();
       _startedAt = DateTime.now().toUtc();
       return;
     }
+    if (next.isNotEmpty) _keys?.addAll(next.keys);
     final keys = _keys;
     if (next.isEmpty && keys != null) {
       final container = _container;
@@ -70,11 +76,14 @@ final class OnqProbeAdapter {
   ) async {
     if (keys.isEmpty) return;
     final profile = container.read(currentProfileProvider);
+    if (profile == null || _revision != (profile.id, profile.lastUpdateDate)) {
+      return;
+    }
     final config = container.read(patchClashConfigProvider);
     final settings = container.read(appSettingProvider);
     final delays = container.read(delayDataSourceProvider);
     final groups = container.read(groupsProvider);
-    final nodes = <OnqNodeResult>[];
+    final batches = <String, List<OnqNodeResult>>{};
     for (final key in keys) {
       final separator = key.indexOf('\u0000');
       if (separator <= 0) continue;
@@ -82,38 +91,54 @@ final class OnqProbeAdapter {
       final name = key.substring(separator + 1);
       final value = delays[testUrl]?[name];
       final proxy = _findProxy(groups, name);
+      if (value == null ||
+          proxy == null ||
+          const {
+            'direct',
+            'reject',
+            'rejectdrop',
+            'dns',
+            'pass',
+            'compatible',
+          }.contains(proxy.type.toLowerCase()) ||
+          RegExp(r'剩余流量|流量剩余|到期时间|套餐到期|^公告').hasMatch(name)) {
+        continue;
+      }
       final (status, delay) = _result(value);
+      final nodes = batches.putIfAbsent(testUrl, () => []);
       nodes.add(
         OnqNodeResult(
           localKey: _localKey(
-            profile?.id,
-            proxy?.providerName,
+            profile.id,
+            profile.lastUpdateDate,
+            proxy.providerName,
             name,
-            proxy?.type,
+            proxy.type,
           ),
           originalName: name,
-          protocol: proxy?.type ?? 'unknown',
+          protocol: proxy.type,
           status: status,
           delayMs: delay,
         ),
       );
     }
-    if (nodes.isEmpty) return;
-    final testUrl = keys.first.split('\u0000').first;
-    await _store.add(
-      OnqMeasurementRound(
-        id: '${startedAt.microsecondsSinceEpoch}',
-        startedAt: startedAt,
-        profileId: profile?.id,
-        profileLabel: profile?.label ?? '',
-        subscriptionDomain: OnqRedactor.hostname(profile?.url),
-        testUrl: testUrl,
-        timeoutMs: settings.delayTestTimeout,
-        unifiedDelay: config.unifiedDelay,
-        trigger: 'manual',
-        nodes: nodes,
-      ),
-    );
+    var index = 0;
+    for (final batch in batches.entries) {
+      await _store.add(
+        OnqMeasurementRound(
+          id: '${startedAt.microsecondsSinceEpoch}-${index++}',
+          startedAt: startedAt,
+          profileId: profile.id,
+          profileLabel: profile.label,
+          subscriptionDomain: OnqRedactor.hostname(profile.url),
+          testUrl: batch.key,
+          timeoutMs: settings.delayTestTimeout,
+          unifiedDelay: config.unifiedDelay,
+          trigger: 'manual',
+          nodes: batch.value,
+        ),
+      );
+    }
   }
 
   static (OnqResultStatus, int?) _result(int? value) => switch (value) {
@@ -124,11 +149,21 @@ final class OnqProbeAdapter {
   };
 
   static String _localKey(
-    int? profileId,
+    int profileId,
+    DateTime? updated,
     String? provider,
     String name,
-    String? type,
-  ) => '${profileId ?? 0}|${provider ?? ''}|${type ?? ''}|$name';
+    String type,
+  ) {
+    if (updated == null || (provider != null && provider.isNotEmpty)) return '';
+    final snapshot = jsonEncode([
+      profileId,
+      updated.microsecondsSinceEpoch,
+      type,
+      name,
+    ]);
+    return 'v2:${sha256.convert(utf8.encode(snapshot))}';
+  }
 
   static Proxy? _findProxy(List<Group> groups, String name) {
     for (final group in groups) {

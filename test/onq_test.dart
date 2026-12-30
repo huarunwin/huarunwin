@@ -10,6 +10,15 @@ void main() {
   test('redacts unsafe node names and keeps conservative safe names', () {
     expect(OnqRedactor.nodeName('香港 01 | IPLC | 1x').name, '香港 01 | IPLC | 1x');
     expect(OnqRedactor.nodeName('私人节点 token=abc').redacted, isTrue);
+    for (final name in [
+      '私人节点甲',
+      '香港 02 客户专用',
+      'personal.example.org',
+      'HK 123456789',
+      '香港 138-1234-1234',
+    ]) {
+      expect(OnqRedactor.nodeName(name).redacted, isTrue);
+    }
     expect(OnqRedactor.nodeName('1.2.3.4:443').name, OnqRedactor.redactedName);
   });
 
@@ -19,6 +28,14 @@ void main() {
       'sub.example.com',
     );
     expect(OnqRedactor.hostname('https://1.2.3.4/path'), isNull);
+    for (final url in [
+      'https://token-42.example.org',
+      'https://proxy.local',
+      'file://sub.example.org/test',
+      'https://user458.example.org',
+    ]) {
+      expect(OnqRedactor.hostname(url), isNull);
+    }
     expect(OnqRedactor.hostname('/local/profile.yaml'), isNull);
   });
 
@@ -85,6 +102,23 @@ void main() {
       unifiedDelay: true,
       trigger: 'manual',
       nodes: later.nodes,
+    );
+    final excluded = OnqMeasurementRound.fromJson({
+      ...earlier.toJson(),
+      'nodes': [earlier.nodes.first.copyWith(originalName: '日本 02').toJson()],
+    });
+    final filtered = OnqSubmissionBuilder.fromRounds(
+      [later, excluded],
+      selected: {later.nodes.first},
+      includeDomain: false,
+    );
+    expect(filtered.payload['measurements'], hasLength(1));
+    expect(filtered.issueBody, isNot(contains('日本 02')));
+    expect(filtered.issueBody, isNot(contains('sub.example.com')));
+    expect(filtered.issueBody, contains('cloudflare-204'));
+    expect(
+      () => OnqSubmissionBuilder.fromRounds([later], selected: {}),
+      throwsArgumentError,
     );
     final payload = OnqSubmissionBuilder.fromRounds([later, earlier]).payload;
     final measurements = payload['measurements'] as List<Object?>;

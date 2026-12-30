@@ -62,12 +62,19 @@ final class OnqMeasurementStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _write() async {
+  Future<void> _pending = Future.value();
+
+  Future<void> _write() {
+    final write = _pending.then((_) => _replaceFile());
+    _pending = write.catchError((Object _) {});
+    return write;
+  }
+
+  Future<void> _replaceFile() async {
     final temp = File('${_file.path}.tmp');
     await temp.writeAsString(
       jsonEncode([for (final round in _rounds) round.toJson()]),
     );
-    if (await _file.exists()) await _file.delete();
     await temp.rename(_file.path);
   }
 }

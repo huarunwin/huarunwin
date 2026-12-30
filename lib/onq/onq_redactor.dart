@@ -14,10 +14,13 @@ final class OnqRedactor {
 
   static OnqRedactedNode nodeName(String input) {
     final value = input.trim();
-    if (value.isEmpty || _containsSensitive(value)) {
+    if (value.isEmpty || value.length > 80 || _containsSensitive(value)) {
       return const OnqRedactedNode(name: redactedName, redacted: true);
     }
-    if (!_safeName.hasMatch(value) || value.length > 80) {
+    final parts = value.split(_separator).where((part) => part.isNotEmpty);
+    if (parts.isEmpty ||
+        !_region.hasMatch(parts.first) ||
+        !parts.skip(1).every(_label.hasMatch)) {
       return const OnqRedactedNode(name: redactedName, redacted: true);
     }
     return OnqRedactedNode(name: value, redacted: false);
@@ -26,11 +29,34 @@ final class OnqRedactor {
   static String? hostname(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     final uri = Uri.tryParse(raw.trim());
-    final host = uri?.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    return safeDomain(uri.host);
+  }
+
+  static String? safeDomain(String? domain) {
+    final host = domain?.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
     if (host == null || host.isEmpty || _isIp(host) || !host.contains('.')) {
       return null;
     }
-    if (!RegExp(r'^[a-z0-9.-]+$').hasMatch(host)) return null;
+    final parts = host.split('.');
+    if (host.length > 253 ||
+        !RegExp(r'^[a-z][a-z0-9-]*$').hasMatch(parts.last) ||
+        const {
+          'local',
+          'lan',
+          'home',
+          'internal',
+          'localhost',
+          'arpa',
+        }.contains(parts.last) ||
+        parts.any(
+          (label) =>
+              !_domainLabel.hasMatch(label) || _privateLabel.hasMatch(label),
+        )) {
+      return null;
+    }
     return host;
   }
 
@@ -38,7 +64,9 @@ final class OnqRedactor {
     final redacted = nodeName(node.originalName);
     return {
       'node_name': redacted.name,
-      'protocol': node.protocol,
+      'protocol': _protocols.contains(node.protocol.toLowerCase())
+          ? node.protocol.toLowerCase()
+          : 'unknown',
       'delay_ms': node.status == OnqResultStatus.success ? node.delayMs : null,
       'status': node.status.name,
     };
@@ -52,8 +80,39 @@ final class OnqRedactor {
   static bool _isIp(String value) =>
       RegExp(r'^(?:\d{1,3}\.){3}\d{1,3}$').hasMatch(value);
 
-  static final _safeName = RegExp(
-    r'''^[\p{L}\p{N}\p{Zs}._|+()\[\]（）【】·-]+$''',
-    unicode: true,
+  static final _separator = RegExp(r'[ |+()\[\]（）【】·_-]+');
+  static final _region = RegExp(
+    r'^(?:香港|澳门|台湾|日本|新加坡|韩国|美国|英国|德国|法国|加拿大|澳大利亚|香港岛|东京|大阪|首尔|洛杉矶|西雅图|伦敦|HK|MO|TW|JP|SG|KR|US|UK|GB|DE|FR|CA|AU)[0-9]{0,3}$',
+    caseSensitive: false,
   );
+  static final _label = RegExp(
+    r'^(?:[0-9]{1,3}|[0-9]{1,2}(?:\.[0-9]{1,2})?[xX倍×]|IPLC|IEPL|BGP|CN2|GIA|专线|直连|中转|普通|高速)$',
+    caseSensitive: false,
+  );
+  static final _domainLabel = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  static final _privateLabel = RegExp(
+    r'token|uuid|password|^user[0-9-]|[0-9]{6}|[a-z0-9]{20}|^[a-f0-9]{8}-',
+  );
+  static const _protocols = {
+    'ss',
+    'shadowsocks',
+    'ssr',
+    'shadowsocksr',
+    'socks5',
+    'http',
+    'https',
+    'vmess',
+    'vless',
+    'snell',
+    'trojan',
+    'hysteria',
+    'hysteria2',
+    'wireguard',
+    'tuic',
+    'shadowquic',
+    'gost-relay',
+    'anytls',
+    'mieru',
+    'ssh',
+  };
 }

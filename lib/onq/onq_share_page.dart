@@ -7,6 +7,7 @@ import '../ui/page_components.dart';
 import 'onq_github_client.dart';
 import 'onq_measurement_store.dart';
 import 'onq_models.dart';
+import 'onq_node_picker.dart';
 import 'onq_redactor.dart';
 import 'onq_submission.dart';
 
@@ -27,25 +28,29 @@ class _OnqSharePageState extends State<OnqSharePage> {
     animation: widget.store,
     builder: (context, _) {
       final rounds = widget.store.rounds;
-      return ContentPage(
-        title: '分享测速数据',
-        showBackButton: true,
-        children: [
-          _intro(context, rounds.length),
-          if (rounds.isEmpty)
-            _empty(context)
-          else ...[
-            PageSection(
-              title: '选择记录',
-              bottomSpacing: 16,
-              children: [
-                for (final round in rounds)
-                  _roundTile(context, round, _selected.contains(round.id)),
+      return Scaffold(
+        body: PageSafeArea(
+          child: ContentPage(
+            title: '分享测速数据',
+            showBackButton: true,
+            children: [
+              _intro(context, rounds.length),
+              if (rounds.isEmpty)
+                _empty(context)
+              else ...[
+                PageSection(
+                  title: '选择记录',
+                  bottomSpacing: 16,
+                  children: [
+                    for (final round in rounds)
+                      _roundTile(context, round, _selected.contains(round.id)),
+                  ],
+                ),
+                _actions(context, rounds),
               ],
-            ),
-            _actions(context, rounds),
-          ],
-        ],
+            ],
+          ),
+        ),
       );
     },
   );
@@ -208,7 +213,7 @@ class _OnqSharePageState extends State<OnqSharePage> {
                 ? null
                 : () => _openPreview(context, selected),
             icon: const Icon(Icons.visibility_outlined),
-            label: const Text('检查脱敏并预览 JSON'),
+            label: const Text('选择分享节点'),
           ),
         ],
       ),
@@ -230,16 +235,26 @@ class _OnqSharePageState extends State<OnqSharePage> {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => _OnqPreviewPage(rounds: selected),
+        builder: (_) => OnqNodePicker(
+          rounds: selected,
+          preview: (nodes, includeDomain) => _OnqPreviewPage(
+            submission: OnqSubmissionBuilder.fromRounds(
+              selected,
+              platform: Platform.operatingSystem,
+              selected: nodes,
+              includeDomain: includeDomain,
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
 class _OnqPreviewPage extends StatefulWidget {
-  const _OnqPreviewPage({required this.rounds});
+  const _OnqPreviewPage({required this.submission});
 
-  final List<OnqMeasurementRound> rounds;
+  final OnqSubmission submission;
 
   @override
   State<_OnqPreviewPage> createState() => _OnqPreviewPageState();
@@ -248,66 +263,79 @@ class _OnqPreviewPage extends StatefulWidget {
 class _OnqPreviewPageState extends State<_OnqPreviewPage> {
   final _github = OnqGithubClient();
   bool _busy = false;
+  bool _submitted = false;
 
-  OnqSubmission get _submission =>
-      OnqSubmissionBuilder.fromRounds(widget.rounds, platform: _platformName);
+  OnqSubmission get _submission => widget.submission;
 
   @override
   Widget build(BuildContext context) {
-    return ContentPage(
-      title: '公开预览',
-      showBackButton: true,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: SurfacePanel(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                Text(
-                  '以下内容将公开到 GitHub Issue',
-                  style: Theme.of(context).textTheme.titleMedium,
+    return Scaffold(
+      body: PageSafeArea(
+        child: ContentPage(
+          title: '公开预览',
+          showBackButton: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: SurfacePanel(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      '以下内容将公开到 ${OnqGithubClient.repository} 的 Issue',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text('请检查订阅域名、网络条件、公开节点名称和失败记录。'),
+                    Text(
+                      'GitHub 账号、发帖时间和正文会与这份数据关联。',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
                 ),
-                Text('请检查订阅域名、网络条件、公开节点名称和失败记录。'),
-                Text(
-                  'GitHub 账号、发帖时间和正文会与这份数据关联。',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+            PageSection(
+              title: '最终 JSON',
+              bottomSpacing: 16,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SelectableText(
+                    _submission.prettyJson,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
-        ),
-        PageSection(
-          title: '最终 JSON',
-          bottomSpacing: 16,
-          children: [
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: SelectableText(
-                _submission.prettyJson,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              child: FilledButton.icon(
+                onPressed: _busy || _submitted ? null : _submit,
+                icon: _busy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.upload_outlined),
+                label: Text(
+                  _submitted
+                      ? '请前往 GitHub 核对 Issue'
+                      : _github.configured
+                      ? '确认并提交到 GitHub Issue'
+                      : 'GitHub 投稿未配置',
+                ),
               ),
             ),
           ],
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: FilledButton.icon(
-            onPressed: _busy ? null : _submit,
-            icon: _busy
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.upload_outlined),
-            label: Text(
-              _github.configured ? '确认并提交到 GitHub Issue' : 'GitHub 投稿未配置',
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -328,13 +356,14 @@ class _OnqPreviewPageState extends State<_OnqPreviewPage> {
       );
       if (!mounted) return;
       final confirmed = await _confirmSubmit(submission);
-      if (!confirmed) return;
+      if (!mounted || !confirmed) return;
       final issue = await _github.createIssue(
         title: submission.issueTitle,
         body: submission.issueBody,
         token: token,
       );
       if (!mounted) return;
+      _submitted = true;
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
@@ -358,6 +387,7 @@ class _OnqPreviewPageState extends State<_OnqPreviewPage> {
         ),
       );
     } on Object catch (error) {
+      if (error is OnqGithubSubmissionUnknown) _submitted = true;
       if (mounted) _showError(error);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -365,10 +395,13 @@ class _OnqPreviewPageState extends State<_OnqPreviewPage> {
   }
 
   Future<void> _authorize(OnqGithubDeviceAuthorization authorization) async {
-    final uri =
-        authorization.verificationUriComplete ?? authorization.verificationUri;
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      throw const OnqGithubError('无法打开 GitHub 授权页面，请手动打开下方地址。');
+    if (!mounted) throw const OnqGithubError('授权页面已离开。');
+    final uri = authorization.verificationUri;
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } on Exception {
+      // The dialog also supports opening the verified address manually.
     }
     if (!mounted) throw const OnqGithubError('授权页面已离开。');
     final confirmed = await showDialog<bool>(
@@ -377,7 +410,7 @@ class _OnqPreviewPageState extends State<_OnqPreviewPage> {
       builder: (context) => AlertDialog(
         title: const Text('完成 GitHub 授权'),
         content: SelectableText(
-          '已在浏览器打开 GitHub。\n\n授权码：${authorization.userCode}\n\n完成授权后返回此窗口，客户端会等待授权结果。',
+          '${opened ? "已在浏览器打开 GitHub。" : "请在浏览器中打开 $uri。"}\n\n授权码：${authorization.userCode}\n\n完成授权后返回此窗口，客户端会等待授权结果。',
         ),
         actions: [
           TextButton(
@@ -423,17 +456,5 @@ class _OnqPreviewPageState extends State<_OnqPreviewPage> {
         : 'GitHub 投稿失败，请稍后重试。';
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  static String get _platformName {
-    final value = Platform.operatingSystem;
-    return switch (value) {
-      'android' => 'android',
-      'ios' => 'ios',
-      'macos' => 'macos',
-      'windows' => 'windows',
-      'linux' => 'linux',
-      _ => 'unknown',
-    };
   }
 }

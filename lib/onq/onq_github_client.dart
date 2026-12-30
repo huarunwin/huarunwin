@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'onq_github_config.dart';
@@ -9,14 +10,12 @@ final class OnqGithubDeviceAuthorization {
   const OnqGithubDeviceAuthorization({
     required this.userCode,
     required this.verificationUri,
-    required this.verificationUriComplete,
     required this.interval,
     required this.expiresIn,
   });
 
   final String userCode;
   final Uri verificationUri;
-  final Uri? verificationUriComplete;
   final Duration interval;
   final Duration expiresIn;
 }
@@ -51,11 +50,24 @@ final class OnqGithubTokenStore {
   static const _key = 'onq.github.oauth.token';
   final FlutterSecureStorage _storage;
 
-  Future<String?> read() => _storage.read(key: _key);
+  // A local build may lack Keychain entitlements. Never fall back to a file.
+  Future<T?> _tryStorage<T>(Future<T> Function() operation) async {
+    try {
+      return await operation();
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
-  Future<void> write(String token) => _storage.write(key: _key, value: token);
+  Future<String?> read() =>
+      _tryStorage<String?>(() => _storage.read(key: _key));
 
-  Future<void> clear() => _storage.delete(key: _key);
+  Future<void> write(String token) =>
+      _tryStorage(() => _storage.write(key: _key, value: token));
+
+  Future<void> clear() => _tryStorage(() => _storage.delete(key: _key));
 }
 
 /// Direct GitHub access. No ONQ or HuaRunWin server is involved.
@@ -77,7 +89,16 @@ final class OnqGithubClient {
              'ONQ_GITHUB_REPOSITORY_ID',
              defaultValue: onqGithubRepositoryId,
            ),
-       _dio = dio ?? Dio(),
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 15),
+               receiveTimeout: const Duration(seconds: 30),
+               sendTimeout: const Duration(seconds: 15),
+               followRedirects: false,
+             ),
+           ),
        _tokens = tokenStore ?? OnqGithubTokenStore();
 
   static const repository = 'huarunwin/open-network-quality';
@@ -112,16 +133,18 @@ final class OnqGithubClient {
       final verification = Uri.tryParse(
         data['verification_uri'] as String? ?? '',
       );
-      if (userCode == null || deviceCode == null || verification == null) {
+      if (userCode == null ||
+          userCode.isEmpty ||
+          deviceCode == null ||
+          deviceCode.isEmpty ||
+          verification == null ||
+          verification.toString() != '$_oauth/login/device') {
         throw const OnqGithubError('GitHub 授权响应不完整。');
       }
       _pendingDeviceCode = deviceCode;
       return OnqGithubDeviceAuthorization(
         userCode: userCode,
         verificationUri: verification,
-        verificationUriComplete: Uri.tryParse(
-          data['verification_uri_complete'] as String? ?? '',
-        ),
         interval: Duration(seconds: (data['interval'] as num?)?.toInt() ?? 5),
         expiresIn: Duration(
           seconds: (data['expires_in'] as num?)?.toInt() ?? 900,
@@ -194,8 +217,12 @@ final class OnqGithubClient {
     final existing = await _tokens.read();
     if (existing != null && existing.isNotEmpty) return existing;
     final authorization = await requestDeviceAuthorization();
-    await onAuthorizationRequired(authorization);
-    return waitForAccessToken(authorization);
+    try {
+      await onAuthorizationRequired(authorization);
+      return await waitForAccessToken(authorization);
+    } finally {
+      _pendingDeviceCode = null;
+    }
   }
 
   Future<OnqGithubIssue> createIssue({
@@ -210,17 +237,20 @@ final class OnqGithubClient {
         options: Options(headers: _headers(token)),
       );
       final data = response.data ?? const <String, dynamic>{};
-      final number = (data['number'] as num?)?.toInt();
-      final url = Uri.tryParse(data['html_url'] as String? ?? '');
-      if (number == null || url == null) {
-        throw const OnqGithubError('GitHub Issue 响应不完整。');
+      final number = data['number'];
+      if (response.statusCode != 201 ||
+          number is! int ||
+          number < 1 ||
+          data['html_url'] != '$_oauth/$repository/issues/$number') {
+        throw const OnqGithubSubmissionUnknown();
       }
-      return OnqGithubIssue(number: number, htmlUrl: url);
+      return OnqGithubIssue(
+        number: number,
+        htmlUrl: Uri.parse('$_oauth/$repository/issues/$number'),
+      );
     } on DioException catch (error) {
-      if (error.type == DioExceptionType.connectionError ||
-          error.type == DioExceptionType.connectionTimeout ||
-          error.type == DioExceptionType.receiveTimeout ||
-          error.type == DioExceptionType.sendTimeout) {
+      if (error.response == null ||
+          (error.response?.statusCode ?? 500) >= 500) {
         throw const OnqGithubSubmissionUnknown();
       }
       if (error.response?.statusCode == 401) {
