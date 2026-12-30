@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/compact_navigation.dart';
+import '../../onq/onq_measurement_store.dart';
+import '../../onq/onq_probe_adapter.dart';
 
 export 'package:fl_clash/embedded.dart' show EmbeddedTabs, PageLabel;
 
@@ -14,7 +16,7 @@ Future<void> exitDesktopProxy() => EmbeddedFlClash.exitDesktop();
 
 const _channel = MethodChannel('win.huarun/flclash');
 
-ProxyDashboard? createProxyTab() {
+ProxyDashboard? createProxyTab({OnqMeasurementStore? onqStore}) {
   if (Platform.isAndroid) {
     final open = ValueNotifier(false);
     _channel.setMethodCallHandler((call) async {
@@ -25,10 +27,10 @@ ProxyDashboard? createProxyTab() {
         if (value == true) open.value = true;
       }),
     );
-    return (page: const _ProxyTab(), open: open);
+    return (page: _ProxyTab(onqStore: onqStore), open: open);
   }
   if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
-    return (page: const _ProxyTab(), open: null);
+    return (page: _ProxyTab(onqStore: onqStore), open: null);
   }
   return null;
 }
@@ -145,7 +147,9 @@ class _ProxyHome extends StatelessWidget {
 }
 
 class _ProxyTab extends StatefulWidget {
-  const _ProxyTab();
+  const _ProxyTab({this.onqStore});
+
+  final OnqMeasurementStore? onqStore;
 
   @override
   State<_ProxyTab> createState() => _ProxyTabState();
@@ -158,6 +162,7 @@ class _ProxyTabState extends State<_ProxyTab> {
   bool _starting = false;
   int _generation = 0;
   EmbeddedPalette? _palette;
+  OnqProbeAdapter? _onqAdapter;
   late final EmbeddedFlClash _session = EmbeddedFlClash(
     caBundleAsset: 'assets/proxy/ca-certificates.crt',
     versionAsset: 'third_party/FlClash/pubspec.yaml',
@@ -177,6 +182,8 @@ class _ProxyTabState extends State<_ProxyTab> {
   void _close() {
     if (!mounted || _closed) return;
     _generation++;
+    _onqAdapter?.detach();
+    _onqAdapter = null;
     setState(() {
       _page = null;
       _closed = true;
@@ -226,6 +233,9 @@ class _ProxyTabState extends State<_ProxyTab> {
     });
     try {
       final page = await _session.initialize(_palette!);
+      if (widget.onqStore case final store?) {
+        _onqAdapter = OnqProbeAdapter(store: store)..attach();
+      }
       if (mounted && generation == _generation) {
         setState(() {
           _page = page;
@@ -237,6 +247,13 @@ class _ProxyTabState extends State<_ProxyTab> {
     } catch (_) {
       if (mounted && generation == _generation) _close();
     }
+  }
+
+  @override
+  void dispose() {
+    _onqAdapter?.detach();
+    _onqAdapter = null;
+    super.dispose();
   }
 
   @override

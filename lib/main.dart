@@ -24,6 +24,7 @@ import 'ui/android_incoming_apks.dart';
 import 'ui/mac_window.dart';
 import 'ui/sheet_host.dart';
 import 'ui/theme.dart';
+import 'onq/onq_measurement_store.dart';
 
 Stream<LicenseEntry> projectLicenses({required bool android}) async* {
   final gpl = await rootBundle.loadString('LICENSE');
@@ -81,6 +82,9 @@ Future<void> main() async {
       github: github,
     ),
     preferences,
+  );
+  final onqStore = await OnqMeasurementStore.open(
+    Directory(p.join(support.path, 'onq')),
   );
   final legacyDownloads = Directory(p.join(support.path, 'downloads'));
   DownloadLocations? downloadLocations;
@@ -145,7 +149,8 @@ Future<void> main() async {
     HuarunApp(
       controller: controller,
       downloads: downloads,
-      proxyDashboard: createProxyTab(),
+      proxyDashboard: createProxyTab(onqStore: onqStore),
+      onqStore: onqStore,
       onReady: (context) =>
           checkAppUpdate(context, manager: downloads, silent: true),
     ),
@@ -161,11 +166,13 @@ class HuarunApp extends StatefulWidget {
     required this.downloads,
     this.onReady,
     this.proxyDashboard,
+    this.onqStore,
   });
   final AppController controller;
   final DownloadManager downloads;
   final void Function(BuildContext context)? onReady;
   final ProxyDashboard? proxyDashboard;
+  final OnqMeasurementStore? onqStore;
   @override
   State<HuarunApp> createState() => _HuarunAppState();
 }
@@ -280,6 +287,7 @@ class _HuarunAppState extends State<HuarunApp> {
           downloads: widget.downloads,
           libraryRequests: _libraryRequests,
           proxyDashboard: widget.proxyDashboard,
+          onqStore: widget.onqStore,
         ),
       ),
     ),

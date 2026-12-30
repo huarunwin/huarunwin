@@ -27,6 +27,7 @@ import 'compact_navigation.dart';
 import 'navigation_icon.dart';
 import 'navigation_mode.dart';
 import 'page_components.dart';
+import '../onq/onq_measurement_store.dart';
 
 export '../integrations/flclash/proxy_tab.dart' show ProxyDashboard;
 
@@ -37,11 +38,13 @@ class HomePage extends StatefulWidget {
     required this.downloads,
     this.libraryRequests,
     this.proxyDashboard,
+    this.onqStore,
   });
   final AppController controller;
   final DownloadManager downloads;
   final Listenable? libraryRequests;
   final ProxyDashboard? proxyDashboard;
+  final OnqMeasurementStore? onqStore;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -680,6 +683,7 @@ class _HomePageState extends State<HomePage> {
       onModeChanged: _hasProxy ? _changeMode : null,
       hostContext: tools == null ? null : context,
       proxyTools: tools,
+      onqStore: widget.onqStore,
     ),
   );
 

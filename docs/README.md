@@ -16,6 +16,7 @@
 | [英国公司持有与美区 iOS 发行预算](uk-company-and-ios-budget.md) | 四家中介首年及续年比价、YCF 代办与自办分工、大陆居民受理情况、YCF 与 1st Formations 案例、资质核查、英文询价模板、年度申报清单和独立的 Apple 会员预算 |
 | [客户端自身更新](self-updating.md) | Hub 安装包配置、应用内下载、各平台更新安装与恢复限制 |
 | [客户端隐私说明](privacy.md) | 客户端网络请求、本机数据、权限与删除方式 |
+| [ONQ 客户端实现](onq-client.md) | 手动节点测速记录、脱敏预览与 GitHub Issue 直投 |
 | [验证记录](verification.md) | 历次实现记录、检查命令、验证结果及覆盖限制 |
 | [README 预览图](images/README.md) | 常规模式与翻墙优先预览、素材来源与历史版本 |
 

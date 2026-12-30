@@ -16,6 +16,8 @@ import 'components.dart';
 import 'navigation_mode.dart';
 import 'page_components.dart';
 import 'theme.dart';
+import '../onq/onq_measurement_store.dart';
+import '../onq/onq_share_page.dart';
 
 String _contentSourceStatus(AppController controller) =>
     controller.sources.mode == ContentSourceMode.automatic
@@ -33,6 +35,7 @@ class SettingsPage extends StatelessWidget {
     this.onModeChanged,
     this.proxyTools,
     this.hostContext,
+    this.onqStore,
   });
   final AppController controller;
   final DownloadManager downloads;
@@ -42,6 +45,7 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<HomeNavigationMode>? onModeChanged;
   final Widget? proxyTools;
   final BuildContext? hostContext;
+  final OnqMeasurementStore? onqStore;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -50,6 +54,7 @@ class SettingsPage extends StatelessWidget {
       controller.repository.github,
       downloads,
       downloads.github,
+      ?onqStore,
     ]),
     builder: (context, _) => ContentPage(
       title: '设置',
@@ -141,6 +146,27 @@ class SettingsPage extends StatelessWidget {
           tools,
           const SizedBox(height: 16),
         ],
+        if (onqStore case final store?)
+          PageSection(
+            title: '网络质量分享',
+            bottomSpacing: 16,
+            children: [
+              PageRow(
+                title: '分享测速数据',
+                subtitle: store.shareableRoundCount == 0
+                    ? '本机还没有可分享的测速记录'
+                    : '本机已有 ${store.shareableRoundCount} 轮测速记录',
+                icon: Icons.share_outlined,
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                onTap: () => Navigator.push(
+                  hostContext ?? context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => OnqSharePage(store: store),
+                  ),
+                ),
+              ),
+            ],
+          ),
         if (downloads.locations case final locations?)
           PageSection(
             title: '应用目录',
