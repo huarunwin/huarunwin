@@ -34,6 +34,7 @@ done
 stage=$(mktemp -d "$output/dmg.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 /usr/bin/ditto "$app" "$stage/$app_name.app"
+python3 -IB tool/ci/check_privacy.py "$stage/$app_name.app"
 ln -s /Applications "$stage/Applications"
 /usr/bin/hdiutil create -volname "$app_name" -srcfolder "$stage" -ov -format UDZO "$output/$ASSET_STEM.dmg"
 /usr/bin/hdiutil verify "$output/$ASSET_STEM.dmg"

@@ -166,6 +166,8 @@ python tool/ci/build.py verify-documents (Join-Path $stage 'data/flutter_assets'
 if ($LASTEXITCODE -ne 0) { throw 'Missing or stale offline documents' }
 $license = Get-Content -LiteralPath 'LICENSE' -Raw -Encoding UTF8
 [IO.File]::WriteAllText((Join-Path $stage 'LICENSE.txt'), $license, [Text.UTF8Encoding]::new($true))
+python -IB tool/ci/check_privacy.py $stage
+if ($LASTEXITCODE -ne 0) { throw 'Windows payload privacy check failed' }
 
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
 if (($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -eq 'self-hosted') -and $env:INNO_SETUP_COMPILER) {

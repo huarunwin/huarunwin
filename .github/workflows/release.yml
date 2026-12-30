@@ -125,6 +125,8 @@ jobs:
       - *desktop-go
       - name: Build and package macOS DMG
         run: python3 tool/ci/build.py package ${{ matrix.arch }}
+      - name: Check privacy of macOS packages
+        run: python3 -IB tool/ci/check_privacy.py build/release/packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package-macos-${{ matrix.arch }}
@@ -204,6 +206,8 @@ jobs:
         run: |
           tar -cf "$RUNNER_TEMP/cores.tar" -C build/proxy/jniLibs arm64-v8a armeabi-v7a x86_64
           echo "checksum=$(shasum -a 256 "$RUNNER_TEMP/cores.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Check privacy of Android native libraries
+        run: python3 -IB tool/ci/check_privacy.py "$RUNNER_TEMP/cores.tar"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-cores
@@ -218,6 +222,9 @@ jobs:
       - name: Collect corresponding proxy sources
         if: github.event_name != 'pull_request'
         run: python3 tool/package_proxy_sources.py
+      - name: Check privacy of proxy sources
+        if: github.event_name != 'pull_request'
+        run: python3 -IB tool/ci/check_privacy.py build/release/packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request'
         with:
@@ -350,6 +357,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets[format('{0}_KEY_PASSWORD', steps.android_metadata.outputs.android_signing_prefix)] }}
           ANDROID_SIGNING_CERT_SHA256: ${{ secrets[format('{0}_SIGNING_CERT_SHA256', steps.android_metadata.outputs.android_signing_prefix)] }}
         run: python3 tool/ci/android_release.py
+      - name: Check privacy of Android packages
+        run: python3 -IB tool/ci/check_privacy.py build/release/packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package-android
@@ -470,6 +479,9 @@ jobs:
         run: |
           $cross = $env:RUNNER_ENVIRONMENT -eq 'self-hosted' -and '${{ matrix.arch }}' -eq 'arm64'
           ./tool/ci/package_windows.ps1 -Architecture ${{ matrix.arch }} -CrossArm64:$cross
+      - name: Check privacy of Windows packages
+        if: github.event_name != 'pull_request'
+        run: python -IB tool/ci/check_privacy.py build/release/packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request'
         with:
@@ -534,6 +546,9 @@ jobs:
       - name: Build and package Linux
         if: github.event_name != 'pull_request'
         run: python3 tool/ci/build.py package-linux
+      - name: Check privacy of Linux packages
+        if: github.event_name != 'pull_request'
+        run: python3 -IB tool/ci/check_privacy.py build/release/packages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event_name != 'pull_request'
         with:
@@ -590,6 +605,8 @@ jobs:
           path: build/release/packages
       - name: Resolve release version
         run: python3 tool/ci/release.py metadata
+      - name: Recheck privacy of all downloaded packages
+        run: python3 -IB tool/ci/check_privacy.py build/release/packages
       - name: Publish verified packages
         env:
           GH_TOKEN: ${{ github.token }}

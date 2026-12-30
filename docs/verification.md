@@ -657,7 +657,7 @@ Android 13／API 33 ARM64 模拟器上的 4 项原生检查通过：外部目录
 
 `fvm flutter analyze --no-pub`、完整 `fvm flutter test --no-pub` 的 **556 项测试**、Android ARM64 Debug 构建和 `git diff --check` 通过。设置首页顺序、独立关于页、反馈文案、版本页解析与应用身份校验、来源隔离缓存、刷新和失败回退、已收录版本与资源选择均已纳入本次回归。
 
-网站提交 `b7b2e8f4` 的[完整发布任务](https://github.com/QiuZhiFei/fanqiang/actions/runs/40008900151)成功，部署后确认应用目录修订 263，并同步静态镜像提交 `c5fd0dbe702d0483a0f55537d82f8ed3c6573713`。网站八组回归在本机及发布设备均通过。线上网站、Raw 镜像和 GH-Proxy 的 FlClash 独立版本 HTML 均返回 200，包含相同的 5 个版本、80 个真实附件和 80 份 SHA-256；网站 HTTP 与 HTML 不收录标记有效，详情 HTML／页面数据不包含新增版本历史，sitemap 无版本页。
+网站发布成功，已确认应用目录更新并同步静态镜像。网站八组回归在本机及发布设备均通过。线上网站、Raw 镜像和 GH-Proxy 的 FlClash 独立版本 HTML 均返回 200，包含相同的 5 个版本、80 个真实附件和 80 份 SHA-256；网站 HTTP 与 HTML 不收录标记有效，详情 HTML／页面数据不包含新增版本历史，sitemap 无版本页。
 
 Android 13／API 33 ARM64 模拟器安装本次 Debug APK 后，实际核对设置首页顺序、关于页、项目许可置顶和重启后保留 GH-Proxy 选择。下载面板默认推荐 v0.9.1 的 ARM64 APK，切换 v0.9.0 再返回 v0.9.1 正常；调试日志确认 `releases.catalog` 读取 5 个版本，初次选择及切换均未发出 GitHub Release HTML 请求。通过 GH-Proxy 完整下载 v0.9.1，共 **60,894,491 字节**；设备独立计算 SHA-256 为 `7a8aeedbe3c376b724a1f76521f5322df1da4bb8d8e09833a2fa804b2913ecc2`，与公开摘要及客户端校验记录一致。沿默认“华润赢安装”完成来源授权和系统最终确认，系统读取版本为 0.9.1、版本码 2026103702、包名 `com.follow.clash`，安装来源为华润赢，任务记录为已安装且可打开。
 
