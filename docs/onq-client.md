@@ -12,7 +12,7 @@
 4. 用户从“设置 → 网络质量分享”选择测速轮次，查看固定脱敏后的公开 JSON。
 5. 配置了限定仓库权限的 GitHub App 时，用户可完成 Device Flow 授权，并在再次确认后直连 GitHub 创建 Issue。
 
-华润赢不运行投稿服务器。GitHub token 使用系统安全存储，不写入 SharedPreferences、测速记录或日志。默认构建不包含 GitHub App 配置，因此投稿按钮会提示未配置。发行构建可通过以下参数注入 App 的 client ID 和目标仓库数字 ID：
+华润赢不运行投稿服务器。GitHub token 使用系统安全存储，不写入 SharedPreferences、测速记录或日志。公开的 App client ID 和目标仓库数字 ID 保存在 `lib/onq/onq_github_config.dart`，它们不具备授权能力。发行构建可以使用以下参数覆盖这两个公开标识：
 
 ```shell
 flutter build macos \
@@ -20,7 +20,7 @@ flutter build macos \
   --dart-define=ONQ_GITHUB_REPOSITORY_ID=<repository-id>
 ```
 
-GitHub App 需要开启 Device Flow，并只授予目标仓库的 Issues 写入权限。客户端固定投稿到 `huarunwin/open-network-quality`，授权请求携带 `repository_id` 限制用户 token 的仓库范围。Issue 正文只有一个 `json` 围栏代码块。创建请求没有明确响应时，客户端不会自动重试，以免产生重复投稿。
+GitHub App 已开启 Device Flow，并只授予目标仓库的 Issues 写入权限。客户端固定投稿到 `huarunwin/open-network-quality`，授权请求携带 `repository_id` 限制用户 token 的仓库范围。Issue 正文只有一个 `json` 围栏代码块。创建请求没有明确响应时，客户端不会自动重试，以免产生重复投稿。仓库中不得加入 App secret、私钥、access token 或 refresh token。
 
 ## 本地与公开数据
 

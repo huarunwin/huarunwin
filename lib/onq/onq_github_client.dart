@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'onq_github_config.dart';
+
 final class OnqGithubDeviceAuthorization {
   const OnqGithubDeviceAuthorization({
     required this.userCode,
@@ -64,10 +66,17 @@ final class OnqGithubClient {
     Dio? dio,
     OnqGithubTokenStore? tokenStore,
   }) : clientId =
-           clientId ?? const String.fromEnvironment('ONQ_GITHUB_CLIENT_ID'),
+           clientId ??
+           const String.fromEnvironment(
+             'ONQ_GITHUB_CLIENT_ID',
+             defaultValue: onqGithubClientId,
+           ),
        repositoryId =
            repositoryId ??
-           const String.fromEnvironment('ONQ_GITHUB_REPOSITORY_ID'),
+           const String.fromEnvironment(
+             'ONQ_GITHUB_REPOSITORY_ID',
+             defaultValue: onqGithubRepositoryId,
+           ),
        _dio = dio ?? Dio(),
        _tokens = tokenStore ?? OnqGithubTokenStore();
 
