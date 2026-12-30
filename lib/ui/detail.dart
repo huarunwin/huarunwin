@@ -250,7 +250,7 @@ class _DetailPageState extends State<DetailPage> {
         return _scrollPage([
           SliverList.list(
             children: [
-              if (state.hasError)
+              if (state.hasError || snapshot.refreshFailed)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(

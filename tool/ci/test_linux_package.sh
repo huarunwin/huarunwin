@@ -18,6 +18,16 @@ launcher="$root/huarunwin"
   exit 1
 }
 
+if [[ -e "$root/lib/native_assets.json" || -L "$root/lib/native_assets.json" ]]; then
+  echo 'Linux package includes the Flutter test manifest with host paths' >&2
+  exit 1
+fi
+runtime_manifest="$root/data/flutter_assets/NativeAssetsManifest.json"
+[[ -f "$runtime_manifest" && -s "$runtime_manifest" ]] || {
+  echo 'Linux package has no Flutter runtime native asset manifest' >&2
+  exit 1
+}
+
 log="$root/launch.log"
 # Let xvfb-run finish normally so its exit trap can stop the display server.
 GDK_BACKEND=x11 xvfb-run --auto-servernum \

@@ -78,8 +78,7 @@ class ApkInstallerTest {
     }
     @Suppress("DEPRECATION")
     @Test fun externalInstallerChoicesExcludeOurActivityAndRetainReadGrant() {
-        val digest = MessageDigest.getInstance("SHA-256").digest(apk.readBytes()).joinToString("") { "%02x".format(it) }
-        val reply = open(digest)
+        val reply = open(digest())
         assertNull(reply.error)
         assertEquals(true, reply.value)
         val chooser = requests.poll(10, TimeUnit.SECONDS)!!
@@ -137,8 +136,18 @@ class ApkInstallerTest {
         }
     }
 
-    private fun digest() = MessageDigest.getInstance("SHA-256").digest(apk.readBytes())
-        .joinToString("") { "%02x".format(it) }
+    private fun digest(): String {
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        apk.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                sha256.update(buffer, 0, count)
+            }
+        }
+        return sha256.digest().joinToString("") { "%02x".format(it) }
+    }
 
     @Suppress("DEPRECATION")
     private fun ownApk(): String {

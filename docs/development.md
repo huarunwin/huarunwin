@@ -15,6 +15,12 @@ fvm flutter build macos --release
 fvm flutter build ios --simulator --no-codesign
 ```
 
+## 线上静态 HTML 检查
+
+当网站结构变动或需要核实公开页面时，完成依赖安装后按需运行 `fvm dart tool/check_live_html.dart`。工具分别请求华润赢网站和 GitHub Pages 的应用目录、FlClash 详情与版本页、VPS 和机场目录，使用客户端解析器核对卡片、类型、版本、APK 入口和栏目条目。检查只读取公开静态 HTML，不执行网页脚本，也不下载安装包。
+
+任一来源请求失败或解析结果缺少必需信息时，命令会指出来源并返回非零退出码。输出数量取自本次请求，不作为固定验收值。此检查依赖实时网络，独立于默认离线测试。
+
 ## Windows x64 的本地测试
 
 直接运行 `fvm flutter test` 也会编译桌面内核。若 BoringSSL 在 CMake 的编译探测阶段报 `MSB3491`，且失败路径指向很深的 `TryCompile` 目录，可复用打包脚本的短路径。先执行 `fvm flutter pub get --enforce-lockfile`，再从仓库根目录用 PowerShell 运行：

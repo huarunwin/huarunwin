@@ -14,6 +14,8 @@ import 'package:huarunwin/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'widget_downloads.dart';
+
 const app = CatalogApp(
   id: 'keyboard-example',
   name: 'Keyboard Example',
@@ -49,7 +51,7 @@ void main() {
       await SharedPreferences.getInstance(),
     );
     controller.snapshot = CatalogSnapshot([app], DateTime.now());
-    downloads = DownloadManager(directory);
+    downloads = WidgetDownloads(directory);
   });
 
   tearDown(() async {

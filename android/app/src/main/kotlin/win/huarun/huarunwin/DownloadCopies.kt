@@ -27,6 +27,15 @@ class DownloadCopies(private val activity: Activity) : MethodChannel.MethodCallH
     private class Failure(val code: String, message: String) : Exception(message)
     private val resolver = activity.contentResolver
     private val preferences = activity.getSharedPreferences("download-copies", Activity.MODE_PRIVATE)
+    private val grants = DownloadTreeGrants(preferences) { tree ->
+        val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+        if (grant != null) {
+            var flags = 0
+            if (grant.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (grant.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            if (flags != 0) resolver.releasePersistableUriPermission(tree, flags)
+        }
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val cancellations = ConcurrentHashMap<String, AtomicBoolean>()
     private var picker: MethodChannel.Result? = null
@@ -60,19 +69,13 @@ class DownloadCopies(private val activity: Activity) : MethodChannel.MethodCallH
             }
             "settings" -> execute(result) {
                 val validate = call.argument<Boolean>("validate") != false
-                if (validate) cleanupPartial()
+                // Retry retired grants on startup without opening any provider.
+                if (validate) cleanupPartial() else grants.releaseUnused(partials())
                 settings(validate)
             }
             "resetDirectory" -> execute(result) {
-                val old = preferences.getString("treeUri", null)
-                checkSaved(preferences.edit().putBoolean("enabled", false)
-                    .remove("treeUri").remove("label").commit())
+                checkSaved(grants.select(null, null))
                 cleanupPartial()
-                if (old != null && partials().isEmpty()) {
-                    try { resolver.releasePersistableUriPermission(Uri.parse(old),
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                    catch (_: Exception) { /* The folder may already be unavailable. */ }
-                }
                 settings(false)
             }
             "copy" -> {
@@ -108,24 +111,15 @@ class DownloadCopies(private val activity: Activity) : MethodChannel.MethodCallH
             resolver.takePersistableUriPermission(uri, flags)
             try {
                 val label = requireFolder(uri)
-                val old = preferences.getString("treeUri", null)
-                checkSaved(preferences.edit().putString("treeUri", uri.toString())
-                    .putString("label", label).putBoolean("enabled", true).commit())
-                // Copy jobs and preference changes share a worker, so an old
-                // grant is never released while it is being used by a copy.
-                cleanupPartial()
-                if (old != null && old != uri.toString() && partials().isEmpty()) {
-                    try { resolver.releasePersistableUriPermission(Uri.parse(old),
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                    catch (_: Exception) { /* A removed provider may already have revoked it. */ }
-                }
-                settings()
+                checkSaved(grants.select(uri, label))
             } catch (error: Exception) {
                 if (!previouslyGranted) {
                     try { resolver.releasePersistableUriPermission(uri, flags) } catch (_: Exception) {}
                 }
                 throw error
             }
+            cleanupPartial()
+            settings()
         }
         return true
     }
@@ -393,12 +387,15 @@ class DownloadCopies(private val activity: Activity) : MethodChannel.MethodCallH
     }
 
     private fun cleanupPartial() {
-        for (pending in partials()) {
+        val before = partials()
+        grants.releaseUnused(before)
+        for (pending in before) {
             val uri = Uri.parse(pending)
             try {
                 cleanupDocument(uri, preferences.getString("partialName:$uri", null))
             } catch (_: Exception) { /* Keep only our own unfinished files for a later cleanup. */ }
         }
+        if (before.isNotEmpty()) grants.releaseUnused(partials())
     }
 
     private fun checkSaved(saved: Boolean) {
