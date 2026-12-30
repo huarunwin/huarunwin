@@ -134,6 +134,129 @@ void main() {
     expect(await defaults.exists(), isFalse);
   });
 
+  final held = throwsA(
+    isA<FormatException>().having(
+      (e) => e.message,
+      'reason',
+      clientRiskMessage,
+    ),
+  );
+
+  test('held sources are rejected before registering a transfer', () async {
+    final downloads = manager(await load());
+    await downloads.restore();
+    final adapter = _PackageAdapter()..status = 200;
+    downloads.client.httpClientAdapter = adapter;
+    for (final id in ['clash-plus', 'clash-meta']) {
+      final cached = CatalogApp.fromJson({...app.toJson(), 'id': id});
+      await expectLater(downloads.download(cached, link), held);
+    }
+    for (final source in [
+      const DownloadLink(
+        label: 'APK',
+        url: 'https://cdn.clashplus.io/fixture.apk',
+        platform: 'Android',
+        kind: 'apk',
+      ),
+      DownloadLink(
+        label: 'APK',
+        url: link.url,
+        platform: 'Android',
+        kind: 'apk',
+        sha256: ' SHA256:${heldApkDigest.toUpperCase()} ',
+      ),
+    ]) {
+      await expectLater(downloads.download(app, source), held);
+    }
+    expect(downloads.tasks, isEmpty);
+    expect(adapter.requests, 0);
+    expect(await defaults.exists(), isFalse);
+  });
+
+  test(
+    'a new risk notice takes precedence over an in-flight request',
+    () async {
+      final downloads = manager(await load());
+      await downloads.restore();
+      final adapter = _PackageAdapter()..status = 200;
+      downloads.client.httpClientAdapter = adapter;
+      final flagged = CatalogApp.fromJson({
+        ...app.toJson(),
+        'securityHold': true,
+      });
+      final earlier = downloads.download(app, link);
+      final later = downloads.download(flagged, link);
+      try {
+        await expectLater(later, held);
+      } finally {
+        await finish(downloads, await earlier);
+      }
+      expect(downloads.tasks, hasLength(1));
+      expect(adapter.requests, 1);
+    },
+  );
+
+  test('startup never reuses a held package restored from history', () async {
+    final pending = Completer<DownloadLocations>();
+    final downloads = DownloadManager(
+      legacy,
+      loadLocations: () => pending.future,
+    );
+    managers.add(downloads);
+    final adapter = _PackageAdapter()..status = 200;
+    downloads.client.httpClientAdapter = adapter;
+    final original = DownloadTask(
+      id: 'held',
+      appName: app.name,
+      appKey: app.key,
+      url: link.url,
+      filePath: p.join(legacy.path, 'held', 'app.apk'),
+      platform: 'Android',
+      kind: 'apk',
+      createdAt: DateTime.now(),
+      state: DownloadState.downloaded,
+      verifiedSha256: heldApkDigest,
+    );
+    final file = await File(original.filePath).create(recursive: true);
+    await File(p.join(legacy.path, 'tasks.json'))
+        .writeAsString(jsonEncode([original.toJson()]));
+    final restore = downloads.restore();
+    final requests = Future.wait([
+      expectLater(downloads.download(app, link), held),
+      expectLater(downloads.download(app, link), held),
+    ]);
+    pending.complete(await load());
+    await Future.wait([restore, requests]);
+    final task = downloads.tasks.single;
+    expect(task.securityHold, isTrue);
+    expect(task.canInstallOn('Android'), isFalse);
+    expect(
+      task.canInstallPackageOn('Android', DownloadPackage.original),
+      isFalse,
+    );
+    expect(task.canHandOff, isFalse);
+    await expectLater(downloads.retry(task), held);
+    await expectLater(downloads.saveDownloadCopy(task), held);
+    await expectLater(downloads.shareApk(task, DownloadPackage.original), held);
+    await expectLater(
+      downloads.downloadVersion(
+        task,
+        const DownloadLink(
+          label: 'APK',
+          url: 'https://example.com/another.apk',
+          platform: 'Android',
+          kind: 'apk',
+        ),
+      ),
+      held,
+    );
+    expect(adapter.requests, 0);
+    expect(await file.exists(), isTrue);
+    await downloads.remove(task);
+    expect(downloads.tasks, isEmpty);
+    expect(await file.exists(), isFalse);
+  });
+
   test(
     'startup restores before a concurrent download can duplicate history',
     () async {

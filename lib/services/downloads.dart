@@ -721,16 +721,27 @@ class DownloadManager extends ChangeNotifier {
     app.name,
     link,
     appKey: app.key,
+    sourceHeld: app.highRisk,
     resignKey: resignKey,
     resignPackageName: resignPackageName,
   );
 
-  Future<DownloadTask> downloadWindowsUpdate(CatalogApp app, DownloadLink link) {
-    if (runningDownloadPlatform != 'Windows' || !isWindowsInstaller(link) ||
+  Future<DownloadTask> downloadWindowsUpdate(
+    CatalogApp app,
+    DownloadLink link,
+  ) {
+    if (runningDownloadPlatform != 'Windows' ||
+        !isWindowsInstaller(link) ||
         link.version == null) {
       throw const FormatException('请选择适用于 Windows 的更新安装器。');
     }
-    return _download(app.name, link, appKey: app.key, windowsUpdate: true);
+    return _download(
+      app.name,
+      link,
+      appKey: app.key,
+      sourceHeld: app.highRisk,
+      windowsUpdate: true,
+    );
   }
 
   Future<void> _openWindowsUpdateAfterTransfer(DownloadTask task) async {
@@ -752,6 +763,7 @@ class DownloadManager extends ChangeNotifier {
     task.appName,
     link,
     appKey: task.appKey,
+    sourceHeld: task.securityHold,
     resignKey: resignKey,
     resignPackageName: resignPackageName,
   );
@@ -851,11 +863,16 @@ class DownloadManager extends ChangeNotifier {
     String appName,
     DownloadLink link, {
     String? appKey,
+    bool sourceHeld = false,
     String? selfUpdateChannel,
     bool windowsUpdate = false,
     AndroidSigningKey? resignKey,
     String? resignPackageName,
   }) {
+    // A newer catalog snapshot can flag the same app and URL mid-request.
+    if (sourceHeld) {
+      return Future.error(const FormatException(clientRiskMessage));
+    }
     // Identical requests can both pass the history lookup before the first
     // task directory is ready. Only coalesce until the task is registered.
     final request = (
@@ -904,7 +921,7 @@ class DownloadManager extends ChangeNotifier {
   }) async {
     if (heldClientKeys.contains(appKey) ||
         heldDistributionUrl(Uri.parse(link.url)) ||
-        link.sha256?.toLowerCase() == heldApkDigest) {
+        expectedSha256 == heldApkDigest) {
       throw const FormatException(clientRiskMessage);
     }
     if (!link.isDownloadable || Uri.parse(link.url).scheme != 'https') {
@@ -948,6 +965,7 @@ class DownloadManager extends ChangeNotifier {
         (selfUpdateChannel == null && !windowsUpdate ||
             existing.busy ||
             await File(existing.filePath).exists())) {
+      if (existing.securityHold) throw const FormatException(clientRiskMessage);
       return existing;
     }
     var fileName = p
