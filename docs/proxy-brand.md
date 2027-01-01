@@ -1,6 +1,6 @@
 # 华润赢代理品牌与共存
 
-[文档索引](README.md) · [适配规范](flclash-adaptation.md) · [验证记录](verification.md)
+[FlClash 适配档案](flclash/README.md) · [文档索引](README.md) · [适配规范](flclash-adaptation.md) · [验证记录](verification.md)
 
 2026-12-29 确认。以 0.11.0-pre.72 为排查基线。面向用户展示「华润赢」，技术标识用 HuarunWin。FlClash 作为代理模块保留版本、来源、作者和许可。宿主提供系统资源，Fork 只在嵌入模式选择这些资源；独立版、Concord 和 Prism UI 保持原有身份。
 

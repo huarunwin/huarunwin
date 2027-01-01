@@ -1,6 +1,6 @@
 # FlClash 适配规范与差异清单
 
-[文档索引](README.md) · [嵌入架构与进度](proxy-dashboard.md) · [验证记录](verification.md)
+[FlClash 适配档案](flclash/README.md) · [文档索引](README.md) · [嵌入架构与进度](proxy-dashboard.md) · [验证记录](verification.md)
 
 本文统一维护华润赢相对 FlClash 的适配规则、差异清单和上游新功能的用户决定。修改代理、同步上游或更新子模块前先读本文。当前基准见[独立初始化与数据范围](proxy-dashboard.md#独立初始化与数据范围)。
 
@@ -12,7 +12,7 @@
 
 日常升级以 [FlClash 正式 Release](https://github.com/concord-net/FlClash/releases) 为候选，核对发布说明和标签实际指向的提交。Fork 的 `main` 只作上游镜像，镜像前进不会自动改变客户端版本。当前基准 `3bd22c49` 比 v0.9.7 标签 `d488ab61` 多两次网站相关提交，客户端、JNI 和依赖指针相同，保留现有基准。
 
-- 新的宿主适配优先放在 Fork 的 `lib/embedded.dart`、`lib/common/embedding.dart` 和独立构建钩子中。主仓通过 `lib/integrations/flclash/proxy_tab.dart` 接入。升级时重点复核启动与退出、偏好和数据库、导航、VPN 服务及桌面助手。
+- 所有功能和修改遵循[最小改动原则](flclash/rules.md#最小改动原则)。主仓通过 `lib/integrations/flclash/proxy_tab.dart` 接入，先复用已有接口，再按需扩展 Fork 的独立适配层。升级时重点复核启动与退出、偏好和数据库、导航、VPN 服务及桌面助手。
 - Android 编译和源码打包直接读取 Fork 的 `android/core/jni` 和其中的锁文件。主仓不再保留 JNI 副本。升级时同时检查 JNI 与 Concord 接口、工具链、各架构构建以及对应源码包。
 - `tool/ci/check_flclash.py` 集中记录 Concord 和 Prism UI 提交，分别与 Fork 的子模块指针核对。依赖更新时重新核对来源、许可、归档摘要和离线声明。Concord 源码包摘要位于 `tool/build_proxy_android.py`，Prism UI 源码包摘要位于 `tool/package_proxy_sources.py`。
 

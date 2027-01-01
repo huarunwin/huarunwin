@@ -1,6 +1,6 @@
 # 代理仪表盘实施方案
 
-[返回文档索引](README.md) · [当前功能](features.md) · [验证记录](verification.md)
+[FlClash 适配档案](flclash/README.md) · [返回文档索引](README.md) · [当前功能](features.md) · [验证记录](verification.md)
 
 2026-12-27 确定。先对齐工具链，再接入代理。本文记录目标及验收条件，已验证的实现范围见验证记录。
 
