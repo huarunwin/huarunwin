@@ -103,11 +103,11 @@ Android 下载管理将每份 APK 显示为独立内容，按下载或导入时�
 
 ### 运行华润赢
 
-当前 Linux 发布包为 `HuarunWin-版本-linux-amd64.tar.gz`，已在 Ubuntu 24.04 x86_64 上构建和验证启动。其他发行版需要兼容的 GTK 3、glibc 及图形运行库。Ubuntu 24.04 可用以下命令安装运行依赖。
+当前 Linux 发布包为 `HuarunWin-版本-linux-amd64.tar.gz`，已在 Ubuntu 24.04 x86_64 上构建和验证启动。其他发行版需要兼容的 GTK 3、libsecret、glibc 及图形运行库。安全存储插件在启动时就会加载 `libsecret-1.so.0`。Ubuntu 24.04 可用以下命令安装运行依赖。
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends libgtk-3-0t64 liblzma5 libegl1 libgl1 libgles2
+sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libsecret-1-0 liblzma5 libegl1 libgl1 libgles2
 ```
 
 从 GitHub Release 下载对应压缩包，并核对该版本的 `.sha256` 校验文件。在文件管理器中完整解压到一个空文件夹，保留 `huarunwin`、`lib/` 和 `data/` 的相对位置。在解压目录打开终端，以当前用户运行以下命令。

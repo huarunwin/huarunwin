@@ -247,7 +247,9 @@ macOS 安装包目前使用 ad-hoc 签名，尚未接入 Apple Developer ID 签�
             "| 平台 | 下载 |\n| --- | --- |\n" + "\n".join(rows)
             + "\n\nWindows：x64 适用于 Windows 10 1809 及以上，ARM64 适用于 Windows 11。"
             "Setup 为安装版，Portable 需完整解压后运行 `huarunwin.exe`。\n"
-            "Linux：amd64 下载 tar.gz 后解压，运行其中的 `huarunwin`；需要系统已安装 GTK 3 运行库。\n"
+            "Linux amd64 需要 GTK 3 和 libsecret。"
+            f'请先安装[运行依赖]({repository_url}/blob/{info["sha"]}/docs/installation.md#linux-运行与安装)，'
+            "再解压 tar.gz 并运行 `huarunwin`。\n"
             + macos_notes
             + f'\n[对应源码]({repository_url}/tree/{info["sha"]}) '
             f'· [源码 ZIP]({repository_url}/archive/{info["sha"]}.zip) '
