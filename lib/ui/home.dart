@@ -629,7 +629,7 @@ class _HomePageState extends State<HomePage> {
                   PageHeader(
                     title: '发现',
                     titleStyle: Theme.of(context).textTheme.headlineMedium,
-                    actions: [..._discoverActions(), _libraryAction()],
+                    actions: [_searchAction(), _libraryAction()],
                   ),
                   _discoverTabs(selected),
                 ],
@@ -844,22 +844,11 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  List<Widget> _discoverActions() => [
-    TextButton(
-      onPressed: () => openPublicPage(
-        context,
-        '${SiteRoutes.origin}/wiki',
-        widget.controller,
-        widget.downloads,
-      ),
-      child: const Text('百科'),
-    ),
-    IconButton(
-      tooltip: '跨栏目搜索',
-      onPressed: _searchAll,
-      icon: const Icon(Icons.manage_search_rounded),
-    ),
-  ];
+  Widget _searchAction() => IconButton(
+    tooltip: '跨栏目搜索',
+    onPressed: _searchAll,
+    icon: const Icon(Icons.manage_search_rounded),
+  );
 
   Widget _libraryAction() => IconButton(
     tooltip: '应用库',
@@ -1111,7 +1100,7 @@ class _HomePageState extends State<HomePage> {
                   title: title,
                   titleStyle: Theme.of(context).textTheme.headlineMedium,
                   actions: [
-                    ..._discoverActions(),
+                    _searchAction(),
                     if (!desktop && _hasProxy) _libraryAction(),
                     RefreshIconButton(
                       tooltip: '刷新目录',

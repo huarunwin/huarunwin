@@ -16,6 +16,7 @@ import 'components.dart';
 import 'favorites_page.dart';
 import 'navigation_mode.dart';
 import 'page_components.dart';
+import 'site_page.dart';
 import 'theme.dart';
 import '../onq/onq_measurement_store.dart';
 import '../onq/onq_share_page.dart';
@@ -165,6 +166,22 @@ class SettingsPage extends StatelessWidget {
                     downloads: downloads,
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+        PageSection(
+          bottomSpacing: 16,
+          children: [
+            PageRow(
+              title: SiteRoutes.sections['/wiki']!,
+              icon: siteIcon('/wiki'),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+              onTap: () => openPublicPage(
+                hostContext ?? context,
+                '${SiteRoutes.origin}/wiki',
+                controller,
+                downloads,
               ),
             ),
           ],

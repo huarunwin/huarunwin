@@ -104,13 +104,19 @@ void main() {
           ),
         );
         final entry = find.text('我的收藏');
+        final wiki = find.text('百科');
+        expect(wiki, findsOneWidget);
         expect(
           tester.getTopLeft(entry).dy,
           greaterThan(tester.getTopLeft(find.text('外观')).dy),
         );
         expect(
-          tester.getTopLeft(entry).dy,
+          tester.getTopLeft(wiki).dy,
           lessThan(tester.getTopLeft(find.text('代理工具')).dy),
+        );
+        expect(
+          tester.getTopLeft(wiki).dy,
+          greaterThan(tester.getTopLeft(entry).dy),
         );
         expect(find.text('0'), findsOneWidget);
         final person = Favorite.site(
