@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'material_tooltip.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:huarunwin/data/catalog_filters.dart';
 import 'package:huarunwin/data/html_parser.dart';
 import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
+import 'package:huarunwin/data/site_models.dart';
 import 'package:huarunwin/main.dart';
 import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/services/app_controller.dart';
@@ -66,6 +68,39 @@ const examples = [
 class FilterRepository extends CatalogRepository {
   FilterRepository(super.directory);
   int coreCalls = 0, detailCalls = 0;
+  final pageCalls = <String>[];
+
+  @override
+  Stream<List<SiteItem>> localPages({Set<String> exclude = const {}}) =>
+      const Stream.empty();
+
+  @override
+  Future<SiteSnapshot> page(String url, {bool refresh = false}) async {
+    pageCalls.add(url);
+    final path = Uri.parse(url).path;
+    return SiteSnapshot(
+      SiteDocument(
+        url: url,
+        title: path,
+        directory: true,
+        items: [
+          if (path == '/people')
+            const SiteItem(
+              title: 'Multi Author',
+              url: 'https://huarun.win/people/multi',
+            ),
+          if (path == '/vps/page/2')
+            const SiteItem(
+              title: 'Multi Plan',
+              url: 'https://huarun.win/vps/demo/multi',
+            ),
+        ],
+        nextUrl: path == '/vps' ? 'https://huarun.win/vps/page/2' : null,
+      ),
+      DateTime.now(),
+    );
+  }
+
   @override
   Future<CatalogSnapshot> catalog({bool refresh = false, String? core}) async {
     if (core != null) coreCalls++;
@@ -646,6 +681,59 @@ void main() {
       HuarunApp(controller: controller, downloads: downloads),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final width in [460.0, 1240.0]) {
+    testWidgets('site search shares the field and restores filters at $width', (
+      tester,
+    ) async {
+      await mount(tester, Size(width, 900));
+      Future<void> select(String menu, String option) async {
+        await tester.tap(find.byKey(ValueKey(menu)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey(option)));
+        await tester.pumpAndSettle();
+      }
+
+      const type = 'catalog-type-menu';
+      expect(find.byTooltip('跨栏目搜索'), findsNothing);
+      await select(type, 'type-client');
+      await select('catalog-filter-价格', 'filter-价格-免费');
+      final field = find.descendant(
+        of: find.byType(CatalogSearchField),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, 'Multi');
+      await tester.pumpAndSettle();
+      expect(repository.pageCalls, isEmpty);
+      await select(type, 'type-site-search');
+      expect(tester.widget<TextField>(field).controller!.text, 'Multi');
+      expect(find.byKey(const ValueKey('catalog-filter-价格')), findsNothing);
+      expect(find.text('Multi Author'), findsOneWidget);
+      expect(find.text('Multi Plan'), findsNothing);
+      final requests = repository.pageCalls.length;
+      expect(requests, greaterThan(0));
+      expect(
+        repository.pageCalls.every(
+          (url) => !url.toLowerCase().contains('multi'),
+        ),
+        isTrue,
+      );
+      await tester.enterText(field, 'multi');
+      await tester.pumpAndSettle();
+      expect(repository.pageCalls.length, requests);
+      await tester.tap(find.text('搜索其余分页'));
+      await tester.pumpAndSettle();
+      expect(find.text('Multi Plan'), findsOneWidget);
+      await select(type, 'type-client');
+      expect(tester.widget<TextField>(field).controller!.text, 'multi');
+      expect(
+        materialTooltip(width < 600 ? '价格：免费' : '价格筛选：免费'),
+        findsOneWidget,
+      );
+      expect(find.text('Multi Author'), findsNothing);
+      expect(repository.detailCalls, 0);
+    });
   }
 
   testWidgets(

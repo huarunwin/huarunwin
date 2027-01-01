@@ -165,9 +165,13 @@ class _HomePageState extends State<HomePage> {
   String query = '', source = '全部';
   String core = '全部', price = '全部';
   ApplicationType? applicationType;
+  bool _siteSearch = false;
+  final _searchFocus = FocusNode();
+  final _searchResults = GlobalKey<SiteSearchResultsState>();
   bool get _searchesAllApplications =>
       applicationType == null && query.trim().isNotEmpty;
   bool get _usesClientFilters =>
+      !_siteSearch &&
       !_searchesAllApplications &&
       (applicationType == null || applicationType == ApplicationType.client);
   CatalogDevice? get device => _usesClientFilters
@@ -384,6 +388,7 @@ class _HomePageState extends State<HomePage> {
     widget.libraryRequests?.removeListener(_showDownloads);
     widget.proxyDashboard?.open?.removeListener(_showProxy);
     widget.controller.stopDateLoading();
+    _searchFocus.dispose();
     search.dispose();
     super.dispose();
   }
@@ -649,7 +654,7 @@ class _HomePageState extends State<HomePage> {
                   PageHeader(
                     title: '发现',
                     titleStyle: Theme.of(context).textTheme.headlineMedium,
-                    actions: [_searchAction(), _libraryAction()],
+                    actions: [_libraryAction()],
                   ),
                   _discoverTabs(selected),
                 ],
@@ -886,21 +891,22 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _searchAll() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => LocalSearchPage(
-          controller: widget.controller,
-          downloads: widget.downloads,
-        ),
-      ),
-    );
+    _changeFilters(() {
+      _siteSearch = true;
+      _activateTab(_Section.discover);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_siteSearch || section != _Section.discover) return;
+      _searchFocus.requestFocus();
+      final field = _searchFocus.context;
+      if (field != null) {
+        Scrollable.ensureVisible(
+          field,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      }
+    });
   }
-
-  Widget _searchAction() => IconButton(
-    tooltip: '跨栏目搜索',
-    onPressed: _searchAll,
-    icon: const Icon(Icons.manage_search_rounded),
-  );
 
   Widget _libraryAction() => IconButton(
     tooltip: '应用库',
@@ -1087,17 +1093,18 @@ class _HomePageState extends State<HomePage> {
     final clientFilters = _usesClientFilters;
     final selectedCore = clientFilters ? core : '全部';
     final hasFilters =
-        (!desktop && applicationType != null) ||
-        (clientFilters &&
-            (device != null ||
-                platform != '全部' ||
-                core != '全部' ||
-                source != '全部' ||
-                price != '全部')) ||
-        query.isNotEmpty;
+        !_siteSearch &&
+        ((!desktop && applicationType != null) ||
+            (clientFilters &&
+                (device != null ||
+                    platform != '全部' ||
+                    core != '全部' ||
+                    source != '全部' ||
+                    price != '全部')) ||
+            query.isNotEmpty);
     final controller = widget.controller;
     final all = controller.snapshot?.apps ?? [];
-    final filtered = _matchingApps();
+    final filtered = _siteSearch ? const <CatalogApp>[] : _matchingApps();
     final useGrid = !compact && (controller.catalogGrid ?? desktop);
     final corePending =
         selectedCore != '全部' &&
@@ -1112,11 +1119,15 @@ class _HomePageState extends State<HomePage> {
         controller.coreCatalogs[selectedCore]?.warning;
     final scopeError =
         controller.deviceErrors[device] ?? controller.coreErrors[selectedCore];
-    final title = compact ? '发现' : applicationType?.label ?? '发现';
+    final title = compact || _siteSearch
+        ? '发现'
+        : applicationType?.label ?? '发现';
     final padding = compact ? 16.0 : 32.0;
     final filters = CatalogFilterControls(
       inline: inlineFilters,
       compact: compact,
+      siteSearch: _siteSearch,
+      onSiteSearch: _searchAll,
       showClientFilters: clientFilters,
       onReset: !compact && !desktop && hasFilters ? _resetFilters : null,
       type: applicationType,
@@ -1129,6 +1140,10 @@ class _HomePageState extends State<HomePage> {
           _changeFilters(() => controller.selectCatalogPlatform(value)),
       onChanged: (nextType, nextCore, nextSource, nextPrice) =>
           _changeFilters(() {
+            if (_siteSearch) {
+              _siteSearch = false;
+              if (applicationType == nextType) return;
+            }
             if (applicationType != nextType) {
               if (nextType == null) {
                 controller.restoreCatalogPlatform();
@@ -1160,7 +1175,6 @@ class _HomePageState extends State<HomePage> {
                   title: title,
                   titleStyle: Theme.of(context).textTheme.headlineMedium,
                   actions: [
-                    _searchAction(),
                     if (!desktop && _hasProxy) _libraryAction(),
                     RefreshIconButton(
                       tooltip: '刷新目录',
@@ -1177,7 +1191,10 @@ class _HomePageState extends State<HomePage> {
                     CatalogSearchField(
                       controller: search,
                       compact: compact,
-                      hintText: applicationType != null
+                      focusNode: _searchFocus,
+                      hintText: _siteSearch
+                          ? '搜索应用、机场、VPS、百科等'
+                          : applicationType != null
                           ? '搜索${applicationType!.label}'
                           : compact
                           ? '搜索应用、工具或规则'
@@ -1188,6 +1205,8 @@ class _HomePageState extends State<HomePage> {
                     if (compact)
                       CompactCatalogFilters(
                         type: applicationType,
+                        siteSearch: _siteSearch,
+                        onSiteSearch: _searchAll,
                         showClientFilters: clientFilters,
                         platform: device?.label ?? platform,
                         platforms: platformOptions,
@@ -1211,46 +1230,49 @@ class _HomePageState extends State<HomePage> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      if (!_siteSearch) const SizedBox(height: 16),
                     ],
                   ],
                 ),
               ),
-              if (usesMobileDesign(context)) const SizedBox(height: 12),
-              _resultToolbar(filtered.length, useGrid),
-              if (scopeWarning != null)
-                Text(
-                  scopeWarning,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              if (scopeError != null)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        scopeError,
-                        style: Theme.of(context).textTheme.bodySmall,
+              if (!_siteSearch) ...[
+                if (usesMobileDesign(context)) const SizedBox(height: 12),
+                _resultToolbar(filtered.length, useGrid),
+                if (scopeWarning != null)
+                  Text(
+                    scopeWarning,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                if (scopeError != null)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          scopeError,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: () => _loadMetadata(refreshScopes: true),
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
-              if (sort == CatalogSort.projectStart &&
-                  filtered.isNotEmpty &&
-                  filtered.every((a) => a.projectStart == null))
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('当前目录暂未提供项目日期，仅按已查看的详情排序。'),
-                ),
-              if (sort == CatalogSort.updated) _dateLoading(),
+                      TextButton(
+                        onPressed: () => _loadMetadata(refreshScopes: true),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                if (sort == CatalogSort.projectStart &&
+                    filtered.isNotEmpty &&
+                    filtered.every((a) => a.projectStart == null))
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('当前目录暂未提供项目日期，仅按已查看的详情排序。'),
+                  ),
+                if (sort == CatalogSort.updated) _dateLoading(),
+              ],
             ],
           ),
         ),
-        if (controller.snapshot?.warning != null ||
-            (controller.error != null && all.isNotEmpty))
+        if (!_siteSearch &&
+            (controller.snapshot?.warning != null ||
+                (controller.error != null && all.isNotEmpty)))
           Padding(
             padding: EdgeInsets.fromLTRB(padding, 0, padding, 8),
             child: Text(
@@ -1270,7 +1292,23 @@ class _HomePageState extends State<HomePage> {
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(child: header),
-        if (filtered.isEmpty)
+        if (_siteSearch)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              padding,
+              0,
+              padding,
+              28 + PageBottomInset.of(context),
+            ),
+            sliver: SiteSearchResults(
+              key: _searchResults,
+              controller: controller,
+              downloads: widget.downloads,
+              query: query.trim(),
+              active: section == _Section.discover,
+            ),
+          )
+        else if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child:
@@ -1429,7 +1467,7 @@ class _HomePageState extends State<HomePage> {
     bool refreshScopes = false,
     bool retryDates = false,
   }) async {
-    if (section != _Section.discover) return;
+    if (_siteSearch || section != _Section.discover) return;
     final run = _filterRun;
     await Future.wait([
       if (_usesClientFilters && core != '全部')
@@ -1455,7 +1493,10 @@ class _HomePageState extends State<HomePage> {
     }
     _filterRun++;
     widget.controller.stopDateLoading();
-    await widget.controller.load(refresh: true);
+    await Future.wait([
+      widget.controller.load(refresh: true),
+      if (_searchResults.currentState case final results?) results.refresh(),
+    ]);
     if (mounted) await _loadMetadata(refreshScopes: true);
   }
 

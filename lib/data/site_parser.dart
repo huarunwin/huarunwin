@@ -129,6 +129,10 @@ class SiteRoutes {
   };
 }
 
+class FeedShellException extends PageFormatException {
+  const FeedShellException() : super('当前来源需要运行网页脚本才能显示这条动态。');
+}
+
 /// DOM selectors for all public sections live here, separate from Flutter UI.
 class PublicSiteParser {
   static String _text(Element? e) => SiteHtmlParser.text(e);
@@ -146,6 +150,11 @@ class PublicSiteParser {
       'main .catalog, main .detail-page, main .feed-page, '
       'main .history-page, main .legal-page',
     );
+    if (_base.pathSegments.firstOrNull == 'feed' &&
+        doc.querySelector('body[data-feed-shell] .feed-loading') != null &&
+        doc.querySelector('h1') == null) {
+      throw const FeedShellException();
+    }
     if (root == null || doc.querySelector('h1') == null) {
       throw const PageFormatException('暂时无法识别这个栏目的内容，请刷新或查看原网页。');
     }
@@ -236,6 +245,7 @@ class PublicSiteParser {
         .firstOrNull
         ?.url;
     final items = <SiteItem>[];
+    var partialDirectory = false;
     if (directory) {
       if (kind == SiteReadingKind.wiki) {
         final seen = <String>{};
@@ -243,6 +253,12 @@ class PublicSiteParser {
           '.wiki-directory section[data-wiki-category]',
         )) {
           final category = _text(section.querySelector('h2'));
+          // Older pages expand only through JavaScript. Newer pages also
+          // publish links for the collapsed entries in the initial HTML.
+          if (section.querySelector('.wiki-section-more') != null &&
+              section.querySelector('a.wiki-static-link') == null) {
+            partialDirectory = true;
+          }
           for (final link in section.querySelectorAll(
             'a.wiki-card, a.wiki-static-link',
           )) {
@@ -363,6 +379,7 @@ class PublicSiteParser {
       title: title.isEmpty ? SiteRoutes.sections[_base.path] ?? '华润赢' : title,
       description: description,
       directory: directory,
+      partialDirectory: partialDirectory,
       items: items,
       groups: groups,
       providers: providers,

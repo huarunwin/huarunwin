@@ -105,7 +105,7 @@ class CatalogRepository {
   final Map<String, SiteSnapshot> _siteSnapshots = {};
   final Set<String> _failedDetailRefreshes = {};
 
-  static Iterable<SiteItem> _searchItems(SiteDocument doc) sync* {
+  static Iterable<SiteItem> searchItems(SiteDocument doc) sync* {
     yield* doc.items;
     for (final link in doc.providers) {
       if (Uri.parse(link.url).pathSegments.length == 2) {
@@ -135,7 +135,7 @@ class CatalogRepository {
       return const [];
     }
     try {
-      return _searchItems(_parsePage((cached.$1, url))).toList();
+      return searchItems(_parsePage((cached.$1, url))).toList();
     } catch (_) {
       // A stale or incompatible cached document must not hide other results.
       return const [];
@@ -144,7 +144,7 @@ class CatalogRepository {
 
   // Only read existing pages, one at a time. The search view can cancel
   // between documents without queuing parses for the rest of the cache.
-  Stream<List<SiteItem>> localPages() async* {
+  Stream<List<SiteItem>> localPages({Set<String> exclude = const {}}) async* {
     final origin = sources.active;
     final revision = sources.revision;
     bool current() =>
@@ -152,10 +152,11 @@ class CatalogRepository {
     final live = _siteSnapshots.entries
         .where((e) => e.key.startsWith('${origin.name}|'))
         .map((e) => e.value.document)
+        .where((doc) => !exclude.contains(doc.url))
         .toList()
         .reversed;
-    final seen = live.map((d) => d.url).toSet();
-    yield live.expand(_searchItems).toList();
+    final seen = {...exclude, for (final doc in live) doc.url};
+    yield live.expand(searchItems).toList();
     final pages = _cacheFile(origin, ['pages', 'document.html-cache']).parent;
     if (!await pages.exists()) return;
     try {
@@ -196,6 +197,7 @@ class CatalogRepository {
       value.at,
       cached: true,
       warning: value.warning,
+      scriptOnly: value.scriptOnly,
     );
   }
 
@@ -293,7 +295,7 @@ class CatalogRepository {
       );
       await _accept(response, revision);
       return (SiteSnapshot(document, now), response.origin);
-    } catch (_) {
+    } catch (error) {
       _checkRevision(revision);
       if (cached != null) {
         final document = await compute(_parsePage, (
@@ -306,6 +308,7 @@ class CatalogRepository {
             document,
             cached.$2,
             cached: true,
+            scriptOnly: error is FeedShellException,
             warning: '暂时无法更新，正在显示上次保存的内容。',
           ),
           preferred,

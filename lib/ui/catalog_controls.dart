@@ -53,6 +53,7 @@ class CatalogSearchField extends StatelessWidget {
     required this.controller,
     required this.hintText,
     this.autofocus = false,
+    this.focusNode,
     required this.compact,
     required this.onChanged,
   });
@@ -60,6 +61,7 @@ class CatalogSearchField extends StatelessWidget {
   final TextEditingController controller;
   final String hintText;
   final bool autofocus;
+  final FocusNode? focusNode;
   final bool compact;
   final ValueChanged<String> onChanged;
 
@@ -70,6 +72,7 @@ class CatalogSearchField extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: TextField(
       autofocus: autofocus,
+      focusNode: focusNode,
       controller: controller,
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
@@ -112,6 +115,7 @@ class CatalogMenu<T> extends StatelessWidget {
     this.compact = false,
     this.optionKey,
     this.optionTooltip,
+    this.separatedLastIcon,
   });
 
   final String label, tooltip;
@@ -123,6 +127,7 @@ class CatalogMenu<T> extends StatelessWidget {
   final IconData? icon;
   final Key Function(T)? optionKey;
   final String? Function(T)? optionTooltip;
+  final IconData? separatedLastIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +155,9 @@ class CatalogMenu<T> extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
           onSelected: onSelected,
           itemBuilder: (_) => [
-            for (final value in values)
+            for (final value in values) ...[
+              if (separatedLastIcon != null && value == values.last)
+                const PopupMenuDivider(height: 9),
               PopupMenuItem<T>(
                 key: optionKey?.call(value),
                 value: value,
@@ -160,6 +167,11 @@ class CatalogMenu<T> extends StatelessWidget {
                     selected: value == selected,
                     child: Row(
                       children: [
+                        if (separatedLastIcon != null &&
+                            value == values.last) ...[
+                          Icon(separatedLastIcon, size: 18),
+                          const SizedBox(width: 8),
+                        ],
                         Expanded(child: Text(labelFor(value))),
                         const SizedBox(width: 20),
                         if (value == selected)
@@ -175,6 +187,7 @@ class CatalogMenu<T> extends StatelessWidget {
                   ),
                 ),
               ),
+            ],
           ],
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -288,6 +301,16 @@ String _platformLabel(String value) => switch (value) {
   _ => value,
 };
 
+const _siteSearch = 'site-search';
+final _catalogScopes = [
+  'all',
+  ...ApplicationType.values.map((type) => type.value),
+  _siteSearch,
+];
+String _scopeLabel(String value) => value == _siteSearch
+    ? '全站搜索'
+    : ApplicationType.fromValue(value)?.label ?? '全部';
+
 class CompactCatalogFilters extends StatelessWidget {
   const CompactCatalogFilters({
     super.key,
@@ -299,10 +322,14 @@ class CompactCatalogFilters extends StatelessWidget {
     required this.price,
     required this.onPlatformChanged,
     required this.onChanged,
+    required this.siteSearch,
+    required this.onSiteSearch,
     this.showClientFilters = true,
   });
 
   final ApplicationType? type;
+  final bool siteSearch;
+  final VoidCallback onSiteSearch;
   final bool showClientFilters;
   final String platform, core, source, price;
   final List<String> platforms;
@@ -322,16 +349,19 @@ class CompactCatalogFilters extends StatelessWidget {
         ? price
         : '价格';
     final menus = <CompactCatalogMenu<Object?>>[
-      CompactCatalogMenu<ApplicationType?>(
+      CompactCatalogMenu<String>(
         key: const ValueKey('catalog-type-menu'),
-        label: type?.label ?? '应用',
+        label: siteSearch ? '全站搜索' : type?.label ?? '应用',
         title: '应用类型',
-        selected: type,
-        values: [null, ...ApplicationType.values],
-        active: type != null,
-        labelFor: (value) => value?.label ?? '全部',
-        optionKey: (value) => ValueKey('type-${value?.value ?? 'all'}'),
-        onChanged: (value) => onChanged(value, '全部', '全部', '全部'),
+        selected: siteSearch ? _siteSearch : type?.value ?? 'all',
+        values: _catalogScopes,
+        active: siteSearch || type != null,
+        labelFor: _scopeLabel,
+        separatedLastIcon: Icons.search_rounded,
+        optionKey: (value) => ValueKey('type-$value'),
+        onChanged: (value) => value == _siteSearch
+            ? onSiteSearch()
+            : onChanged(ApplicationType.fromValue(value), '全部', '全部', '全部'),
       ),
       if (clientFilters) ...[
         CompactCatalogMenu<String>(
@@ -449,6 +479,7 @@ class CompactCatalogMenu<T> extends StatelessWidget {
     required this.optionKey,
     required this.onChanged,
     this.optionTooltip,
+    this.separatedLastIcon,
     this.tooltip,
     this.active = false,
     this.dense = false,
@@ -461,6 +492,7 @@ class CompactCatalogMenu<T> extends StatelessWidget {
   final String Function(T) labelFor;
   final Key Function(T) optionKey;
   final String? Function(T)? optionTooltip;
+  final IconData? separatedLastIcon;
   final ValueChanged<T> onChanged;
   final bool active, dense;
 
@@ -548,7 +580,9 @@ class CompactCatalogMenu<T> extends StatelessWidget {
           : colors.surfaceContainerLow,
       menuPadding: const EdgeInsets.all(6),
       items: [
-        for (final value in values)
+        for (final value in values) ...[
+          if (separatedLastIcon != null && value == values.last)
+            const PopupMenuDivider(height: 9),
           PopupMenuItem<({T value})>(
             key: optionKey(value),
             value: (value: value),
@@ -566,6 +600,10 @@ class CompactCatalogMenu<T> extends StatelessWidget {
                 selected: value == selected,
                 child: Row(
                   children: [
+                    if (separatedLastIcon != null && value == values.last) ...[
+                      Icon(separatedLastIcon, size: 18),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: Text(
                         labelFor(value),
@@ -583,6 +621,7 @@ class CompactCatalogMenu<T> extends StatelessWidget {
               ),
             ),
           ),
+        ],
       ],
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1084,6 +1123,8 @@ class CatalogFilterControls extends StatelessWidget {
     required this.price,
     required this.onChanged,
     required this.onPlatformChanged,
+    required this.siteSearch,
+    required this.onSiteSearch,
     this.showClientFilters = true,
     this.onReset,
     this.compact = false,
@@ -1092,6 +1133,8 @@ class CatalogFilterControls extends StatelessWidget {
   final bool inline, showClientFilters, compact;
   final VoidCallback? onReset;
   final ApplicationType? type;
+  final bool siteSearch;
+  final VoidCallback onSiteSearch;
   final String platform, core, source, price;
   final List<String> platforms;
   final ValueChanged<String> onPlatformChanged;
@@ -1122,22 +1165,26 @@ class CatalogFilterControls extends StatelessWidget {
     ApplicationType? selected,
     ValueChanged<ApplicationType?> select, {
     bool compact = false,
+    VoidCallback? selectSearch,
   }) => CatalogMenu<String>(
     key: const ValueKey('catalog-type-menu'),
-    label: selected?.label ?? '应用',
-    tooltip: '应用类型：${selected?.label ?? '全部'}',
+    label: siteSearch ? '全站搜索' : selected?.label ?? '应用',
+    tooltip: '应用类型：${siteSearch ? '全站搜索' : selected?.label ?? '全部'}',
     compact: compact,
-    selected: selected?.value ?? 'all',
-    values: ['all', ...ApplicationType.values.map((type) => type.value)],
-    active: selected != null,
-    labelFor: (value) => ApplicationType.fromValue(value)?.label ?? '全部',
+    selected: siteSearch ? _siteSearch : selected?.value ?? 'all',
+    values: _catalogScopes,
+    active: siteSearch || selected != null,
+    labelFor: _scopeLabel,
+    separatedLastIcon: Icons.search_rounded,
     optionKey: (value) => ValueKey('type-$value'),
-    onSelected: (value) => select(ApplicationType.fromValue(value)),
+    onSelected: (value) => value == _siteSearch
+        ? (selectSearch ?? onSiteSearch)()
+        : select(ApplicationType.fromValue(value)),
   );
 
   @override
   Widget build(BuildContext context) {
-    if (inline) {
+    if (inline || siteSearch) {
       return LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 600;
@@ -1371,6 +1418,10 @@ class CatalogFilterControls extends StatelessWidget {
                       nextType = value;
                       nextCore = nextSource = nextPrice = '全部';
                     }),
+                    selectSearch: () {
+                      Navigator.pop(context, false);
+                      onSiteSearch();
+                    },
                   ),
                   const SizedBox(height: 18),
                   if (nextType == null && showClientFilters ||

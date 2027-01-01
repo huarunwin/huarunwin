@@ -7,6 +7,17 @@ import 'package:huarunwin/data/site_parser.dart';
 import 'package:huarunwin/services/favorites.dart';
 
 void main() {
+  test('a script-only feed page is not an empty directory', () {
+    expect(
+      () => PublicSiteParser().parse(
+        '<body data-feed-shell="page"><main><div class="feed-page">'
+            '<div class="feed-loading">正在加载动态…</div></div></main></body>',
+        'https://huarun.win/feed/page/2',
+      ),
+      throwsA(isA<FeedShellException>()),
+    );
+  });
+
   test(
     'project dates are strict and unknown dates stay last in either direction',
     () {
@@ -43,6 +54,14 @@ void main() {
       <a class="wiki-static-link" href="/wiki/history/apps#two">Two</a>
       </section></div></article></main>''', 'https://huarun.win/wiki');
       expect(page.items.map((i) => i.title), ['A', 'B', 'One', 'Two']);
+      expect(page.partialDirectory, isFalse);
+      final collapsed = PublicSiteParser().parse('''
+      <main><article class="history-page"><h1>百科</h1><div class="wiki-directory">
+      <section data-wiki-category="app"><h2>应用</h2>
+      <a class="wiki-card" href="/wiki/a"><h3 class="wiki-card-title"><span>A</span></h3></a>
+      <button class="wiki-section-more">查看更多</button>
+      </section></div></article></main>''', 'https://huarun.win/wiki');
+      expect(collapsed.partialDirectory, isTrue);
       expect(
         const SiteQuery(facets: {'分类': '应用'}).apply(page.items),
         hasLength(2),

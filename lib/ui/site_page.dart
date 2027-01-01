@@ -101,6 +101,7 @@ class SitePageState extends State<SitePage> {
   SiteSnapshot? snapshot;
   bool loading = true, collecting = false, allLoaded = false, listMode = false;
   String? error, loadMessage;
+  bool _feedShell = false;
   String query = '', sort = 'original', next = '';
   bool serviceSearch = false;
   bool timelineDescending = false;
@@ -158,6 +159,7 @@ class SitePageState extends State<SitePage> {
       items = [];
       next = '';
       error = loadMessage = null;
+      _feedShell = false;
       loading = collecting = allLoaded = false;
       _sourcePending = true;
       anchors.clear();
@@ -206,6 +208,7 @@ class SitePageState extends State<SitePage> {
     final token = ++generation;
     setState(() {
       _pendingDirectory = directoryUrl;
+      _feedShell = false;
       if (directoryUrl != null) loadMessage = null;
       loading = true;
       error = null;
@@ -235,6 +238,7 @@ class SitePageState extends State<SitePage> {
       if (!mounted || token != generation) return;
       setState(() {
         if (directoryUrl == null) {
+          _feedShell = e is FeedShellException;
           error = e.toString();
         } else {
           loadMessage = '未能切换目录，请重新选择。';
@@ -997,11 +1001,20 @@ class SitePageState extends State<SitePage> {
                                     : EmptyState(
                                         icon: Icons.cloud_off_rounded,
                                         title: '详情暂时不可用',
-                                        message: '请检查网络后重试，或前往网站查看。',
-                                        action: FilledButton(
-                                          onPressed: () => _load(refresh: true),
-                                          child: const Text('重试'),
-                                        ),
+                                        message: _feedShell
+                                            ? const FeedShellException().message
+                                            : '请检查网络后重试，或前往网站查看。',
+                                        action: _feedShell
+                                            ? FilledButton(
+                                                onPressed: () =>
+                                                    _visit(pageUrl),
+                                                child: const Text('查看网页'),
+                                              )
+                                            : FilledButton(
+                                                onPressed: () =>
+                                                    _load(refresh: true),
+                                                child: const Text('重试'),
+                                              ),
                                       ),
                               )
                             else ...[

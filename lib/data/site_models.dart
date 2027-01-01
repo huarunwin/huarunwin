@@ -153,6 +153,7 @@ class SiteDocument {
     this.nextUrl,
     this.previousUrl,
     this.directory = false,
+    this.partialDirectory = false,
     this.service,
     this.reading,
   });
@@ -164,7 +165,7 @@ class SiteDocument {
   final List<SiteLink> pagination;
   final List<SiteBlock> blocks;
   final String? nextUrl, previousUrl;
-  final bool directory;
+  final bool directory, partialDirectory;
   final SiteServiceDetails? service;
   final SiteReadingDetails? reading;
 }
@@ -230,11 +231,12 @@ class SiteSnapshot {
     this.document,
     this.at, {
     this.cached = false,
+    this.scriptOnly = false,
     this.warning,
   });
   final SiteDocument document;
   final DateTime at;
-  final bool cached;
+  final bool cached, scriptOnly;
   final String? warning;
 }
 
