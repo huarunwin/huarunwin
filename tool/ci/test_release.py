@@ -34,13 +34,13 @@ UPDATES = {
 }
 
 
-def identity(ref="refs/heads/dev", *, updates=None, **extra):
+def identity(ref="refs/heads/pre", *, updates=None, **extra):
     return metadata({"GITHUB_REF": ref, "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "42", **extra},
                     PUBSPEC, UPDATES if updates is None else updates)
 
 
 class MetadataTests(unittest.TestCase):
-    def test_dev_is_fixed_pre_with_android_linux_macos_and_windows_packages(self):
+    def test_preview_is_fixed_pre_with_android_linux_macos_and_windows_packages(self):
         info = identity()
         self.assertEqual((info["tag"], info["prerelease"], info["version"]), ("pre", True, "0.1.0-pre.42"))
         self.assertEqual(info["build_name"], "0.1.0")
@@ -77,19 +77,19 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(updates, UPDATES)
         self.assertNotIn("changelog", info)
 
-    def test_dev_pre_build_does_not_publish_update_metadata(self):
+    def test_preview_build_does_not_publish_update_metadata(self):
         info = identity()
         self.assertNotIn("changelog.json", info["assets"])
         self.assertEqual(info["app_version"], "0.1.0-pre.42")
         self.assertEqual(info["changes"], ["Preview changes"])
 
-    def test_dev_without_exact_debug_notes_does_not_use_release_or_base_version_notes(self):
+    def test_preview_without_exact_debug_notes_does_not_use_release_or_base_version_notes(self):
         updates = copy.deepcopy(UPDATES)
         updates["debug"]["releases"] = [{"version": "0.1.0", "changes": ["Different version"]}]
         self.assertEqual(identity(updates=updates)["changes"], [])
 
     def test_disallow_other_branches_and_reserved_tag(self):
-        for ref in ("refs/heads/main", "refs/heads/feature", "refs/heads/ci/hosted-packaging", "refs/tags/pre"):
+        for ref in ("refs/heads/main", "refs/heads/dev", "refs/heads/feature", "refs/heads/ci/hosted-packaging", "refs/tags/pre"):
             with self.assertRaises(ValueError):
                 identity(ref)
 
@@ -182,8 +182,8 @@ class HubChangelogTests(unittest.TestCase):
               self.assertRaisesRegex(ValueError, "Cannot validate Hub")):
             check_tag("v0.1.0")
 
-    def test_ci_formal_tags_require_hub_notes_but_dev_and_pull_requests_do_not(self):
-        for ref in ("refs/tags/v0.1.0", "refs/heads/dev", "refs/pull/7/merge"):
+    def test_ci_formal_tags_require_hub_notes_but_preview_and_pull_requests_do_not(self):
+        for ref in ("refs/tags/v0.1.0", "refs/heads/pre", "refs/pull/7/merge"):
             with (patch("sys.argv", ["release.py", "validate"]),
                   patch.dict(os.environ, {"GITHUB_REF": ref}),
                   patch("release.Path.read_text", side_effect=AssertionError("Local files must not be read")),
@@ -222,7 +222,7 @@ class PublicationTests(unittest.TestCase):
         api.request.assert_not_called()
 
     def test_download_badges_link_to_each_package_in_the_exact_release(self):
-        for ref, tag in (("refs/heads/dev", "pre"), ("refs/tags/v2.3.4", "v2.3.4")):
+        for ref, tag in (("refs/heads/pre", "pre"), ("refs/tags/v2.3.4", "v2.3.4")):
             with self.subTest(tag=tag):
                 info = identity(ref)
                 notes = release_notes(info, "https://github.com/example/app/actions/runs/42")
@@ -239,11 +239,11 @@ class PublicationTests(unittest.TestCase):
                 self.assertIn("| Windows |", notes)
                 self.assertNotIn("/releases/latest/download/", notes)
 
-    def test_old_dev_run_does_not_overwrite_pre(self):
+    def test_old_preview_run_does_not_overwrite_pre(self):
         api = Mock()
         api.request.return_value = {"object": {"type": "commit", "sha": "b" * 40}}
         self.assertFalse(publish(api, self.info, self.directory, "https://example.test/run"))
-        api.request.assert_called_once_with("GET", "/git/ref/heads/dev")
+        api.request.assert_called_once_with("GET", "/git/ref/heads/pre")
 
     def test_annotated_tags_resolve_to_commit(self):
         api = Mock()
@@ -312,7 +312,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(deleted, [f"/releases/assets/{101+i}" for i in range(len(downloads))])
             self.assertFalse(any(method == "PATCH" for method, _, _ in calls))
 
-    def test_advanced_dev_keeps_previous_preview_after_checking_downloads(self):
+    def test_advanced_preview_keeps_previous_preview_after_checking_downloads(self):
         api, calls = self.fake_api(advanced=True)
         with patch("release.public_asset", return_value=hashlib.sha256(b"package").hexdigest()), \
                 self.assertRaisesRegex(ValueError, "Source changed"):
@@ -408,7 +408,7 @@ class PublicationTests(unittest.TestCase):
                     self.assertEqual(git.call_args.args[0][-1], SHA)
 
     def test_reject_invalid_packages_before_any_release_api_call(self):
-        for ref in ("refs/heads/dev", "refs/tags/v2.3.4"):
+        for ref in ("refs/heads/pre", "refs/tags/v2.3.4"):
             env = {"GITHUB_REF": ref, "GITHUB_SHA": SHA, "GITHUB_RUN_NUMBER": "42",
                    "GITHUB_REPOSITORY": "example/app", "GITHUB_RUN_ID": "456"}
             with (self.subTest(ref=ref), tempfile.TemporaryDirectory() as tmp,

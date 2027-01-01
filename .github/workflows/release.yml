@@ -3,19 +3,13 @@ run-name: Android / Linux / macOS / Windows · ${{ github.ref_name }} · ${{ git
 
 on:
   push:
-    branches: [dev]
+    branches: [pre]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
     # Version tags always build; release.py rejects leading zeroes and missing Hub changelogs.
-    # Branch pushes skip documentation-only changes; the reserved pre tag never triggers.
-    paths:
-      - '**'
-      - '!**/*.md'
-      - '!docs/**'
-      - '!**/.gitignore'
-      # This document is bundled in the application.
-      - 'docs/privacy.md'
+    # Every push to refs/heads/pre builds, including documentation. The
+    # moving refs/tags/pre is an output only and never triggers this workflow.
   pull_request:
-    branches: [dev]
+    branches: [pre]
     paths:
       - '**'
       - '!**/*.md'
@@ -36,17 +30,17 @@ permissions:
 env:
   PUB_HOSTED_URL: https://pub.flutter-io.cn
 
-# PR checks cancel older checks for that PR; publication remains serialized.
+# Each preview push builds independently. Only the release job is serialized.
 concurrency:
-  group: huarunwin-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('release-{0}', github.ref_type == 'tag' && github.ref_name || (github.ref == 'refs/heads/dev' && 'pre' || github.ref)) }}
+  group: huarunwin-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref == 'refs/heads/pre' && format('build-{0}', github.run_id) || format('release-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     if: &build-eligible >-
-      (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
-      github.ref == 'refs/heads/dev' ||
-      (github.ref_type == 'tag' && github.ref_name != 'pre')
+      github.event.deleted != true &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'pre') ||
+       github.ref == 'refs/heads/pre' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ (vars.MACOS_HOSTED_FALLBACK == 'intel' || github.run_attempt > 1) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     defaults:
@@ -80,7 +74,7 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.27.3'
-          cache: ${{ github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request' }}
+          cache: ${{ github.ref == 'refs/heads/pre' && github.ref_protected && github.event_name != 'pull_request' }}
           cache-dependency-path: third_party/FlClash/concord/crates/tsnet/go/go.sum
       - name: Analyze and test
         run: |
@@ -90,7 +84,9 @@ jobs:
           python3 tool/check_admin_helper.py
 
   macos:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
+    if: &release-eligible >-
+      github.event_name != 'pull_request' && !github.event.deleted &&
+      (github.ref == 'refs/heads/pre' || startsWith(github.ref, 'refs/tags/v'))
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -141,13 +137,14 @@ jobs:
       checksum: ${{ steps.cores.outputs.checksum }}
     if: *build-eligible
     # The dedicated runner also checks the assigned job before checkout (see docs/releasing.md).
+    # Both independently installed runner hooks must accept the protected pre branch.
     runs-on: &local-linux >-
       ${{ fromJSON(
       vars.PACKAGING_RUNNER == 'self-hosted' &&
       github.repository == 'huarunwin/huarunwin' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted)) &&
       github.ref_protected &&
-      (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
+      ((github.ref == 'refs/heads/pre' && vars.PRE_RUNNER_READY == 'true') || startsWith(github.ref, 'refs/tags/v')) &&
       '["self-hosted","Linux","X64","huarunwin-linux"]' || '["ubuntu-24.04"]') }}
     timeout-minutes: 120
     defaults:
@@ -163,9 +160,9 @@ jobs:
           persist-credentials: false
       - name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
-      - name: Enable private development cache
-        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
-        run: echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-dev" >> "$GITHUB_ENV"
+      - name: Enable private preview cache
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/pre' && github.ref_protected && github.event_name != 'pull_request'
+        run: echo "ANDROID_BUILD_CACHE=$RUNNER_TOOL_CACHE/huarunwin-android-pre" >> "$GITHUB_ENV"
       - &local-tools
         name: Check preinstalled Linux toolchain
         if: runner.environment == 'self-hosted'
@@ -174,7 +171,7 @@ jobs:
           rustup run 1.100.0 rustc --version
           rustup run 1.99.0 rustc --version
       - name: Cache Android core source dependencies on hosted runners
-        if: &hosted-dev runner.environment == 'github-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        if: &hosted-pre runner.environment == 'github-hosted' && github.ref == 'refs/heads/pre' && github.ref_protected && github.event_name != 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -254,9 +251,9 @@ jobs:
       - &android-validate
         name: Validate formal tag Hub changelog
         run: python3 tool/ci/release.py validate
-      - &android-dev-cache
-        name: Cache Android dependencies for protected development builds
-        if: *hosted-dev
+      - &android-pre-cache
+        name: Cache Android dependencies for protected preview builds
+        if: *hosted-pre
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -332,9 +329,9 @@ jobs:
     steps:
       - *android-checkout
       - *android-validate
-      - *android-dev-cache
+      - *android-pre-cache
       - name: Enable local Gradle build cache
-        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/pre' && github.ref_protected
         run: echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
       - *android-java
       - *android-sdk
@@ -379,7 +376,7 @@ jobs:
       github.repository == 'huarunwin/huarunwin' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.hosted)) &&
       github.ref_protected &&
-      (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')) &&
+      ((github.ref == 'refs/heads/pre' && vars.PRE_RUNNER_READY == 'true') || startsWith(github.ref, 'refs/tags/v')) &&
       '["self-hosted","Windows","X64","huarunwin-windows"]' || format('["{0}"]', matrix.os)) }}
     timeout-minutes: 90
     strategy:
@@ -444,20 +441,20 @@ jobs:
           if ((go env GOVERSION) -ne 'go1.27.3') { throw 'Expected Go 1.27.3' }
           $dir = 'third_party/FlClash/.dart_tool/embedded/.cargo'
           New-Item -ItemType Directory -Path $dir -Force | Out-Null
-          $root = if ($env:GITHUB_REF -eq 'refs/heads/dev') { $env:RUNNER_TOOL_CACHE } else { $env:RUNNER_TEMP }
+          $root = if ($env:GITHUB_REF -eq 'refs/heads/pre') { $env:RUNNER_TOOL_CACHE } else { $env:RUNNER_TEMP }
           $target = Join-Path $root 'core-${{ matrix.arch }}'
           @('[build]', "target-dir = '$target'") | Set-Content "$dir/config.toml" -Encoding utf8NoBOM
       - &desktop-key
         name: Identify native build inputs
         id: native
-        if: &trusted-dev runner.environment == 'github-hosted' && github.ref == 'refs/heads/dev' && github.ref_protected && github.event_name != 'pull_request'
+        if: &trusted-pre runner.environment == 'github-hosted' && github.ref == 'refs/heads/pre' && github.ref_protected && github.event_name != 'pull_request'
         shell: bash
         run: |
           fork=$(git rev-parse :third_party/FlClash)
           echo "key=$fork-$ImageVersion" >> "$GITHUB_OUTPUT"
       - &desktop-cache
         name: Reuse desktop Cargo and Flutter native builds
-        if: *trusted-dev
+        if: *trusted-pre
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: desktop-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.key }}-${{ hashFiles('.fvmrc', '.cargo/config.toml', 'pubspec.lock', 'assets/proxy/ca-certificates.crt', 'tool/ci/setup_windows_core.ps1', '.github/workflows/release.yml') }}
@@ -527,8 +524,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev
       - *local-tools
-      - name: Reuse Linux development Cargo builds
-        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/dev'
+      - name: Reuse Linux preview Cargo builds
+        if: runner.environment == 'self-hosted' && github.ref == 'refs/heads/pre'
         run: |
           dir=third_party/FlClash/.dart_tool/embedded/.cargo
           mkdir -p "$dir"
@@ -587,8 +584,11 @@ jobs:
           bash tool/ci/test_linux_package.sh "$archive"
 
   release:
+    concurrency:
+      group: publish-${{ github.ref }}
+      queue: max
     needs: [build, macos, android, android-check, windows, linux, linux-smoke]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/dev' || (github.ref_type == 'tag' && github.ref_name != 'pre'))
+    if: *release-eligible
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

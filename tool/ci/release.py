@@ -105,7 +105,7 @@ def metadata(env, pubspec, updates):
     if not base:
         raise ValueError("pubspec.yaml must contain a semantic version")
     ref = env["GITHUB_REF"]
-    if ref == "refs/heads/dev":
+    if ref == "refs/heads/pre":
         tag, pre, version = "pre", True, base[1]
         app_version = f'{version}-pre.{env["GITHUB_RUN_NUMBER"]}'
     elif ref.startswith("refs/tags/") and ref != "refs/tags/pre":
@@ -113,7 +113,7 @@ def metadata(env, pubspec, updates):
         app_version = version = tag_version(tag)
         pre = False
     else:
-        raise ValueError("Only dev and non-reserved tags can be released")
+        raise ValueError("Only refs/heads/pre and formal version tags can be released")
     sha = env["GITHUB_SHA"]
     number = env["GITHUB_RUN_NUMBER"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not number.isdecimal() or int(number) < 1:
@@ -166,7 +166,7 @@ class GitHub:
 
 
 def current_commit(api, tag, *, published=False):
-    ref = "heads/dev" if tag == "pre" and not published else "tags/" + quote(tag, safe="")
+    ref = "heads/pre" if tag == "pre" and not published else "tags/" + quote(tag, safe="")
     obj = api.request("GET", "/git/ref/" + ref)["object"]
     for _ in range(8):
         if obj["type"] == "commit":

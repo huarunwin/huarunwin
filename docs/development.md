@@ -136,7 +136,7 @@ Android 正式渠道不能使用调试签名。复制 `android/key.properties.ex
 
 `storeFile` 建议使用构建机的绝对路径，模板中的 `/path/to/huarunwin-release.jks` 仅为占位符；Windows 路径可使用正斜杠。若使用相对路径，则以 `android/app` 为基准。缺少或未填完签名配置不影响 debug 构建；正式发布后须保管同一密钥及备份，不能靠换用调试签名完成覆盖升级。
 
-GitHub Actions 的 Android 任务编译 Debug 应用与 instrumentation APK，PR 无需签名 Secrets；dev／tag 还会构建三种 ABI 的签名 APK，核对身份、版本和证书。Debug／Release 两组各五项签名 Secrets、产物清单和配置状态见[发布与许可](releasing.md)。本地仅编译 instrumentation（不运行设备测试）可在 `android/` 下执行 `./gradlew :app:assembleDebugAndroidTest -Ptarget-platform=android-arm64`，运行前按本机配置设置 `JAVA_HOME` 和 `ANDROID_HOME`。
+GitHub Actions 的 Android 任务编译 Debug 应用与 instrumentation APK，PR 无需签名 Secrets；预发布分支和正式标签 还会构建三种 ABI 的签名 APK，核对身份、版本和证书。Debug／Release 两组各五项签名 Secrets、产物清单和配置状态见[发布与许可](releasing.md)。本地仅编译 instrumentation（不运行设备测试）可在 `android/` 下执行 `./gradlew :app:assembleDebugAndroidTest -Ptarget-platform=android-arm64`，运行前按本机配置设置 `JAVA_HOME` 和 `ANDROID_HOME`。
 
 本机统一通过 `fvm flutter ...` 使用 `.fvmrc` 指定的 Flutter SDK，避免受系统 PATH 中其他 Flutter 版本影响。IDE 的 Flutter SDK 路径可配置为项目内的 `.fvm/flutter_sdk`。GitHub Actions 使用固定提交的 Flutter Action 读取同一 `.fvmrc` 安装 SDK，核对实际版本后直接执行 `flutter`／`dart`；CI 不安装 FVM，详见[发布与许可](releasing.md)。
 
@@ -144,7 +144,7 @@ Dart 检查同样使用 `fvm dart ...`，例如 `fvm dart analyze lib test`。An
 
 Debug 模式下，共用 HTML 客户端对 `github.com`、`raw.githubusercontent.com` 和镜像使用的 `cdn.jsdelivr.net` 输出以 `[GitHub]` 开头的诊断日志，可在 `fvm flutter run` 控制台或 Android logcat 中筛选。日志包含请求编号、耗时、当前版本 User-Agent、HTTP 状态、重定向、响应类型与长度，以及版本列表、附件解析数量、推荐选择和失败阶段；`http.start` 在读取包信息之前输出，`http.send` 表示已准备好发送请求。连接失败记录 Dio 类型、底层错误类别及可用的系统错误码，不输出凭据、查询参数、完整请求头、HTML 正文、连接 IP／端口或本机路径，也不上传日志。Profile／Release 模式不输出这些诊断。新增拦截器后，在已有 Flutter 调试会话中按大写 `R` 热重启以重新创建客户端，再手动复现；仅热重载可能仍沿用原有拦截器。
 
-客户端自身更新的本地 debug 运行默认使用 `debug` 渠道，release/profile 默认使用 `release`。`HUARUNWIN_UPDATE_CHANNEL` 只选择更新渠道，不自动更换本地签名文件；需要经过 release 优化且沿用 Debug 身份的测试包时，使用 CI 的 dev 预发布流程，由工作流明确选择 Debug Secrets。两类渠道的日志与下载地址均配置在公开仓库 `huarunwin-hub/api/updates.json`；详情见[发布与许可](releasing.md)。
+客户端自身更新的本地 debug 运行默认使用 `debug` 渠道，release/profile 默认使用 `release`。`HUARUNWIN_UPDATE_CHANNEL` 只选择更新渠道，不自动更换本地签名文件；需要经过 release 优化且沿用 Debug 身份的测试包时，使用 CI 的 `pre` 分支流程，由工作流明确选择 Debug Secrets。两类渠道的日志与下载地址均配置在公开仓库 `huarunwin-hub/api/updates.json`；详情见[发布与许可](releasing.md)。
 
 纠错页的 Debug 与正式构建均固定使用 `https://huarun.win/corrections/app`，不再读取局域网覆盖参数。页面及样式是静态文件，提交仍使用网站既有在线接口；可直接运行客户端检查线上页面，验收无需提交真实纠错。
 

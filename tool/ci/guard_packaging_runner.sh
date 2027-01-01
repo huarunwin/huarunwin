@@ -18,6 +18,6 @@ esac
 [[ ${GITHUB_REF_PROTECTED:-} == [Tt]rue ]] || deny
 ref=${GITHUB_REF:-}
 version='^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-[[ $ref == refs/heads/dev || $ref =~ $version ]] || deny
+[[ $ref == refs/heads/pre || $ref =~ $version ]] || deny
 [[ ${GITHUB_WORKFLOW_REF:-} == "$repo/.github/workflows/release.yml@$ref" ]] || deny
 [[ -n ${GITHUB_SHA:-} && ${GITHUB_WORKFLOW_SHA:-} == "$GITHUB_SHA" ]] || deny
