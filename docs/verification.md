@@ -54,6 +54,24 @@
 - 在 macOS Debug 实例从设置进入「网络质量分享」，检查空记录说明。GitHub 真实设备码接口返回了有效的授权地址。两份模拟 Issue 正文分别隐藏和包含示例域名，均通过 ONQ 投稿 Schema 校验。没有使用真实订阅测速、完成个人账户授权或创建公开 Issue。
 - 本机默认路径下的 Debug 和 Release 构建分别有 6 个、2 个条目命中个人目录检查，不能用于分发。使用无个人信息的临时源码目录、原依赖锁和 Go 1.27.3，按 arm64 单架构构建，临时 Xcode 配置启用 `DEPLOYMENT_POSTPROCESSING` 和 `STRIP_INSTALLED_PRODUCT`，`STRIP_STYLE` 取 `debugging`。重建后的应用通过本地签名校验和 390 个条目的隐私检查。仅验证该构建，未改全局配置、发布工作流或检查规则，未发布安装包。
 
+## 2026-12-30 发布后合并与下载风险检查
+
+以下验证针对合并后的源码，未随 `v0.11.1` 分发。
+
+- 将 [正式标签](https://github.com/huarunwin/huarunwin/releases/tag/v0.11.1) 与主分支已有的第三方客户端拦截合并。下载任务拆分后，任务级风险判断保留在 `download_task.dart`，队列和安装前复核保留在 `downloads.dart`。逐行比对确认原拦截改动已保留。两站目录与详情解析通过，旧目录缓存按客户端标识识别风险，Clash Meta for Android 仍可正常列出。
+- 3 个新增离线用例在修复前均失败。[修复后](https://github.com/huarunwin/huarunwin/commit/fbe9af5798db16885a540cecc828b9e19419aace)，带前缀或大写的摘要按统一格式检查，命中拦截时不会创建队列任务。带风险标记的请求不能复用先前的普通请求，启动后不能复用已拦截的历史任务，也不能通过该任务下载其他版本、重试、安装、交接、保存副本或分享。文件保留到用户主动删除。
+- 使用 FVM 和 Flutter 3.50.3，Windows x64 与 Linux x64 静态分析均通过。Windows 专项测试 94 项通过、3 项按平台跳过，全量测试 609 项通过、23 项按平台跳过。Linux 全量测试 617 项通过、15 项按平台跳过。另在 Linux 串行复跑下载、重签、历史恢复和安装测试，93 项通过、1 项按平台跳过，逐项确认 3 个新增用例。另有 56 项 CI 脚本测试和 FlClash 固定版本检查通过。构建钩子仍有下文已记录的 `File modified during build` 提示。
+
+## 2026-12-30 正式版 v0.11.1 与 Hub 更新提示
+
+[正式版 v0.11.1](https://github.com/huarunwin/huarunwin/releases/tag/v0.11.1) 对应 [b7ced5e](https://github.com/huarunwin/huarunwin/commit/b7ced5e05fbb8d8b1ee630bd500b21fb8df3a259)。[Actions #82](https://github.com/huarunwin/huarunwin/actions/runs/52648625616) 重试未完成的 macOS ARM64 和 Windows ARM64 任务后，11 项任务全部通过。检查覆盖静态分析、629 项 Flutter 测试、56 项 CI 脚本测试和 9 项 Mac 安装助手测试。
+
+- 核对 13 个公开附件。12 个发行文件与构建产物大小一致，SHA-256 与公开校验清单一致。客户端源码 ZIP 中 464 份文件与标签一致，代理源码包内 666 项摘要和 607 项 Cargo 许可记录核对通过。
+- 确认安装包公开可用后，[Hub 322bd1d](https://github.com/huarunwin/huarunwin-hub/commit/322bd1d489ba3278473a544f63953c0581291be7) 将正式和测试渠道的更新目标设为 `0.11.1`。缓存刷新后，直连和 GH-Proxy 返回内容均与该提交逐字节一致。联网验证两渠道的自动提醒、忽略版本与手动检查，核对 3 个 Android、2 个 macOS、4 个 Windows 附件的版本、架构及摘要。
+- Android 14 x86_64 隔离模拟器上的正式版 `0.11.0` 冷启动自动提示新版本。点击「前往下载」，拒绝通知权限后仍能完成下载和校验。在系统授权和确认后，版本码由 4076 升至 4082，首次安装时间不变。已安装 APK 的 SHA-256 与公开附件一致，冷启动进入发现页且不再提示。另一次保留数据的覆盖安装验证了下载历史和测试配置，手动连接后本地回显正常。未在 ARM 真机上安装。Android 测试包和正式包签名不同，不能直接互相覆盖。
+- Windows 两架构的安装器和便携 ZIP 通过旧版更新脚本预检，在实际替换前取消。Windows 包内未使用的 Linux 更新脚本为 CRLF，Linux 正式包中该脚本为 LF。Linux amd64 压缩包通过 Ubuntu 启动检查，仍需手动完整解压到新目录。两份 macOS DMG 已核对架构、版本、渠道、图标和离线许可，未在 Mac 上实际安装。
+- 该标签不包含同期主分支的 [第三方客户端拦截](https://github.com/huarunwin/huarunwin/commit/e812bd21f8c293627dd0c727f8703bb202c000b1)。用标签中的解析代码读取主站和 GitHub Pages 最新目录及详情，Clash Plus 和 Novexura 的 iOS Clash Meta 均显示下架且无下载入口。此结论只覆盖当次获取的网页，不能推及旧缓存和历史文件。
+
 ## 2026-12-30 桌面安装包的原生资源清单
 
 - 在隔离的 Linux x64 工程中先运行 Flutter 测试，再进行增量打包，复现 `lib/native_assets.json` 被复制进压缩包。该测试清单引用构建机路径。本地复现包未发布。
