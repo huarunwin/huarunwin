@@ -26,6 +26,26 @@ final class OnqRedactor {
     return OnqRedactedNode(name: value, redacted: false);
   }
 
+  static List<String> groups(OnqNodeResult node) {
+    final result = nodeName(node.originalName);
+    final fields = <String>['协议 · ${node.protocol}'];
+    if (!result.redacted) {
+      final parts = result.name.split(_separator).where((s) => s.isNotEmpty);
+      fields.add(
+        '地区 · ${parts.first.replaceFirst(RegExp(r'[0-9]+$'), '').toUpperCase()}',
+      );
+      final factor = parts
+          .where(
+            (part) => RegExp(r'^[0-9]+(?:\.[0-9]+)?[xX倍×]$').hasMatch(part),
+          )
+          .firstOrNull;
+      if (factor != null) {
+        fields.add('倍率 · ${factor.substring(0, factor.length - 1)}x');
+      }
+    }
+    return fields;
+  }
+
   static String? hostname(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     final uri = Uri.tryParse(raw.trim());
@@ -64,11 +84,21 @@ final class OnqRedactor {
     final redacted = nodeName(node.originalName);
     return {
       'node_name': redacted.name,
+      'name_redacted': redacted.redacted,
+      if (node.observedAt case final time?) 'observed_at': onqUtc(time),
+      if (node.failureReason case final reason?
+          when node.status == OnqResultStatus.failed ||
+              node.status == OnqResultStatus.error)
+        'failure_reason': reason.code,
       'protocol': _protocols.contains(node.protocol.toLowerCase())
           ? node.protocol.toLowerCase()
           : 'unknown',
       'delay_ms': node.status == OnqResultStatus.success ? node.delayMs : null,
       'status': node.status.name,
+      if (node.serviceChecks.isNotEmpty)
+        'service_checks': [
+          for (final check in node.serviceChecks) check.toJson(),
+        ],
     };
   }
 

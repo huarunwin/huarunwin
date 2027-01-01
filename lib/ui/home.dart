@@ -30,6 +30,8 @@ import 'navigation_icon.dart';
 import 'navigation_mode.dart';
 import 'page_components.dart';
 import '../onq/onq_measurement_store.dart';
+import '../onq/onq_quality_page.dart';
+import '../onq/onq_panels.dart';
 
 export '../integrations/flclash/proxy_tab.dart' show ProxyDashboard;
 
@@ -64,6 +66,7 @@ enum _Section {
   requests,
   logs,
   usage,
+  quality,
   resources,
   dns;
 
@@ -246,6 +249,7 @@ class _HomePageState extends State<HomePage> {
     super.didChangeDependencies();
     _wide = MediaQuery.sizeOf(context).width >= 900;
     if (_showProxyTabs && section == _Section.settings) _proxyVisited = true;
+    if (!_wide && section == _Section.quality) section = _Section.settings;
     if (!_showProxyTabs) {
       _pages = null;
       section = _compactTab(section);
@@ -442,6 +446,22 @@ class _HomePageState extends State<HomePage> {
             if (_proxyVisited)
               ProxyViewport(
                 active: proxyActive,
+                banner: widget.onqStore == null
+                    ? null
+                    : OnqPromptListener(
+                        store: widget.onqStore!,
+                        host: context,
+                        enabled:
+                            section == _Section.proxy ||
+                            section == _Section.proxies,
+                        child: OnqInvite(
+                          store: widget.onqStore!,
+                          host: context,
+                          compact: !desktop,
+                          proxies: section == _Section.proxies,
+                          openQuality: _openQuality,
+                        ),
+                      ),
                 tabs: !_showProxyTabs
                     ? null
                     : EmbeddedTabs(
@@ -689,6 +709,7 @@ class _HomePageState extends State<HomePage> {
       hostContext: tools == null ? null : context,
       proxyTools: tools,
       onqStore: widget.onqStore,
+      onQuality: _openQuality,
     ),
   );
 
@@ -719,7 +740,38 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  void _openQuality() {
+    final store = widget.onqStore;
+    if (store == null) return;
+    if (_wide && _hasProxy) {
+      _selectTab(_Section.quality);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => OnqQualityPage(
+          store: store,
+          openProxy: !_hasProxy
+              ? null
+              : () {
+                  Navigator.pop(ctx);
+                  _selectTab(_Section.proxy);
+                },
+        ),
+      ),
+    );
+  }
+
   Widget _secondaryPage() => switch (section) {
+    _Section.quality when widget.onqStore != null => OnqQualityPage(
+      store: widget.onqStore!,
+      embedded: true,
+      openProxy: () => _selectTab(
+        _primaryPages.containsKey(_Section.proxies)
+            ? _Section.proxies
+            : _Section.proxy,
+      ),
+    ),
     _Section.settings when !_proxyActive => _settings(),
     _Section.other when !_isMobileContent => SitePage(
       key: ValueKey(sitePath),
@@ -984,6 +1036,14 @@ class _HomePageState extends State<HomePage> {
         section == entry.key,
         () => _selectTab(entry.key),
         key: ValueKey('nav-${entry.key.name}'),
+      ),
+    if (widget.onqStore != null)
+      _nav(
+        '网络质量',
+        const Icon(Icons.monitor_heart_outlined),
+        section == _Section.quality,
+        _openQuality,
+        key: const ValueKey('nav-quality'),
       ),
   ];
 

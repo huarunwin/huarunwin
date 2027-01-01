@@ -19,12 +19,22 @@ import 'page_components.dart';
 import 'site_page.dart';
 import 'theme.dart';
 import '../onq/onq_measurement_store.dart';
-import '../onq/onq_share_page.dart';
+import '../onq/onq_quality_page.dart';
+import '../onq/onq_panels.dart';
 
 String _contentSourceStatus(AppController controller) =>
     controller.sources.mode == ContentSourceMode.automatic
     ? controller.sources.active.label
     : controller.sources.mode.label;
+
+String _onqStatus(OnqMeasurementStore store) {
+  final rounds = store.rounds;
+  if (rounds.isEmpty) return '查看当前缓存或开始测速';
+  final pending = rounds.any((round) => round.nodes.any(store.unresolved));
+  final available = store.shareableRoundCount;
+  return '本机共 ${rounds.length} 组，$available 组含未分享记录'
+      '${pending ? ' · 有投稿待核对' : ''}';
+}
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
@@ -38,6 +48,7 @@ class SettingsPage extends StatelessWidget {
     this.proxyTools,
     this.hostContext,
     this.onqStore,
+    this.onQuality,
   });
   final AppController controller;
   final DownloadManager downloads;
@@ -48,6 +59,7 @@ class SettingsPage extends StatelessWidget {
   final Widget? proxyTools;
   final BuildContext? hostContext;
   final OnqMeasurementStore? onqStore;
+  final VoidCallback? onQuality;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -196,21 +208,31 @@ class SettingsPage extends StatelessWidget {
         ],
         if (onqStore case final store?)
           PageSection(
-            title: '网络质量分享',
+            title: '网络质量',
             bottomSpacing: 16,
             children: [
               PageRow(
-                title: '分享测速数据',
-                subtitle: store.shareableRoundCount == 0
-                    ? '本机还没有可分享的测速记录'
-                    : '本机已有 ${store.shareableRoundCount} 轮测速记录',
-                icon: Icons.share_outlined,
+                title: '测速记录与分享',
+                subtitle: _onqStatus(store),
+                icon: Icons.monitor_heart_outlined,
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                onTap: () => Navigator.push(
+                onTap:
+                    onQuality ??
+                    () => Navigator.push(
+                      hostContext ?? context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => OnqQualityPage(store: store),
+                      ),
+                    ),
+              ),
+              PageRow(
+                title: '记录与隐私',
+                subtitle: '本机记录、分享邀请和 GitHub 授权',
+                icon: Icons.privacy_tip_outlined,
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                onTap: () => showOnqPanel(
                   hostContext ?? context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => OnqSharePage(store: store),
-                  ),
+                  OnqSettings(store: store),
                 ),
               ),
             ],

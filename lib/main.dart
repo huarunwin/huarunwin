@@ -26,6 +26,9 @@ import 'ui/sheet_host.dart';
 import 'ui/theme.dart';
 import 'onq/onq_measurement_store.dart';
 
+// Keep ONQ disconnected in every build until explicitly requested.
+const _onqEnabled = false;
+
 Stream<LicenseEntry> projectLicenses({required bool android}) async* {
   final gpl = await rootBundle.loadString('LICENSE');
   yield LicenseEntryWithLineBreaks(
@@ -83,9 +86,12 @@ Future<void> main() async {
     ),
     preferences,
   );
-  final onqStore = await OnqMeasurementStore.open(
-    Directory(p.join(support.path, 'onq')),
-  );
+  final onqStore = _onqEnabled
+      ? await OnqMeasurementStore.open(
+          Directory(p.join(support.path, 'onq')),
+          preferences: preferences,
+        )
+      : null;
   final legacyDownloads = Directory(p.join(support.path, 'downloads'));
   final downloads = DownloadManager(
     legacyDownloads,

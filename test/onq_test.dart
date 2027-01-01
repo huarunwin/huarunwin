@@ -109,6 +109,7 @@ void main() {
     });
     final filtered = OnqSubmissionBuilder.fromRounds(
       [later, excluded],
+      uploaderVersion: '1.2.0',
       selected: {later.nodes.first},
       includeDomain: false,
     );
@@ -117,16 +118,123 @@ void main() {
     expect(filtered.issueBody, isNot(contains('sub.example.com')));
     expect(filtered.issueBody, contains('cloudflare-204'));
     expect(
-      () => OnqSubmissionBuilder.fromRounds([later], selected: {}),
+      () => OnqSubmissionBuilder.fromRounds(
+        [later],
+        selected: {},
+        uploaderVersion: '1.2.0',
+      ),
       throwsArgumentError,
     );
-    final payload = OnqSubmissionBuilder.fromRounds([later, earlier]).payload;
+    final payload = OnqSubmissionBuilder.fromRounds([
+      later,
+      earlier,
+    ], uploaderVersion: '1.2.0').payload;
     final measurements = payload['measurements'] as List<Object?>;
     expect((measurements.first as Map)['time'], '2027-01-01T00:00:00Z');
-    expect((measurements.first as Map)['network'], {
+    expect((measurements.first as Map).containsKey('network'), isFalse);
+    expect(payload['version'], '1.1');
+    expect(payload['core'], {'name': 'concord'});
+    expect(payload['uploader'], {'name': 'huarunwin', 'version': '1.2.0'});
+    expect((payload['client'] as Map).containsKey('version'), isFalse);
+    expect(payload['source'], {'format': 'onq-native', 'collection': 'native'});
+  });
+
+  test('independent observations use the selected timestamps and no inferred settings', () {
+    final raw = <String, Object?>{
+      'id': 'local',
+      'origin': 'mihomoHistory',
+      'started_at': '2027-01-03T01:00:00Z',
       'country': 'CN',
-      'isp': 'unknown',
-      'access': 'unknown',
+      'nodes': [
+        {
+          'original_name': '私人备注',
+          'status': 'unknown',
+          'observed_at': '2027-01-02T00:00:00Z',
+        },
+        {
+          'original_name': '香港 01',
+          'status': 'success',
+          'delay_ms': 52,
+          'observed_at': '2027-01-01T23:00:00Z',
+        },
+      ],
+    };
+    final round = OnqMeasurementRound.fromJson(raw);
+    final post = OnqSubmissionBuilder.fromRounds([
+      round,
+    ], uploaderVersion: '1.2.0');
+    expect(post.issueTitle, '[Measurement] airport | 2027-01-01');
+    expect(post.payload.containsKey('client'), isFalse);
+    expect(post.payload['core'], {'name': 'mihomo'});
+    expect(post.payload['source'], {
+      'format': 'mihomo-api',
+      'collection': 'history',
     });
+    final group = (post.payload['measurements'] as List).single as Map;
+    expect(group['grouping'], 'independent');
+    for (final field in ['time', 'network', 'timeout_ms', 'unified_delay']) {
+      expect(group.containsKey(field), isFalse);
+    }
+    final last = (group['nodes'] as List).last as Map;
+    expect(last['name_redacted'], isTrue);
+    expect(last['node_name'], '脱敏节点');
+    expect(last['delay_ms'], isNull);
+    expect(last['status'], 'unknown');
+    expect(
+      OnqSubmissionBuilder.fromRounds(
+        [round],
+        selected: {round.nodes.first},
+        uploaderVersion: '1.2.0',
+      ).issueTitle,
+      '[Measurement] airport | 2027-01-02',
+    );
+    final missing = OnqMeasurementRound.fromJson({
+      ...raw,
+      'nodes': [
+        {'status': 'failed'},
+      ],
+    });
+    expect(
+      () =>
+          OnqSubmissionBuilder.fromRounds([missing], uploaderVersion: '1.2.0'),
+      throwsFormatException,
+    );
+  });
+
+  test('legacy defaults remain private until the network is confirmed', () {
+    final row = <String, Object?>{
+      'id': 'r',
+      'started_at': '2027-01-01T00:00:00Z',
+      'country': 'CN',
+      'client_version': '1.0.0',
+      'connection': 'wifi',
+      'asn': 64496,
+      'nodes': [
+        {
+          'original_name': '香港 02',
+          'status': 'failed',
+          'failure_reason': 'dns_error',
+          'observed_at': '2027-01-01T00:00:06Z',
+        },
+      ],
+    };
+    OnqSubmission build() => OnqSubmissionBuilder.fromRounds([
+      OnqMeasurementRound.fromJson(row),
+    ], uploaderVersion: '1.2.0');
+    expect(build().prettyJson, isNot(contains('"network"')));
+    row['network_confirmed'] = true;
+    final body = build().payload;
+    expect((body['client'] as Map)['version'], '1.0.0');
+    expect((body['uploader'] as Map)['version'], '1.2.0');
+    final group = (body['measurements'] as List).single as Map;
+    expect(group['network'], containsPair('source', 'user_confirmed'));
+    expect(group['network'], containsPair('asn', 64496));
+    expect(group['network'], containsPair('connection', 'wifi'));
+    expect(
+      (group['nodes'] as List).single,
+      containsPair('failure_reason', 'dns_error'),
+    );
+    row['asn'] = 0;
+    expect(build, throwsFormatException);
   });
 }

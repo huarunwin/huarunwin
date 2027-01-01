@@ -1,12 +1,40 @@
 import 'dart:convert';
 
-enum OnqResultStatus { success, timeout, failed, error }
+part 'onq_service_check.dart';
+
+enum OnqResultStatus { success, timeout, failed, error, unknown }
+
+enum OnqOrigin {
+  native('onq-native', 'native', 'concord'),
+  nativeObservation('onq-native', 'native', 'concord'),
+  mihomoHistory('mihomo-api', 'history', 'mihomo');
+
+  const OnqOrigin(this.format, this.collection, this.core);
+  final String format;
+  final String collection;
+  final String core;
+}
+
+enum OnqFailureReason {
+  dns('dns_error'),
+  refused('connection_refused'),
+  tls('tls_error'),
+  unexpectedStatus('unexpected_status'),
+  network('network_error');
+
+  const OnqFailureReason(this.code);
+  final String code;
+}
+
+String onqUtc(DateTime time) =>
+    "${time.toUtc().toIso8601String().split('.').first}Z";
 
 OnqResultStatus onqResultStatusFromValue(Object? value) => switch (value) {
   'success' => OnqResultStatus.success,
   'timeout' => OnqResultStatus.timeout,
   'failed' => OnqResultStatus.failed,
-  _ => OnqResultStatus.error,
+  'error' => OnqResultStatus.error,
+  _ => OnqResultStatus.unknown,
 };
 
 final class OnqNodeResult {
@@ -16,13 +44,21 @@ final class OnqNodeResult {
     required this.protocol,
     required this.status,
     this.delayMs,
+    this.observedAt,
+    this.failureReason,
+    this.serviceChecks = const [],
   });
 
   final String localKey;
   final String originalName;
   final String protocol;
   final OnqResultStatus status;
+  bool get hasOutcome =>
+      status != OnqResultStatus.error && status != OnqResultStatus.unknown;
   final int? delayMs;
+  final DateTime? observedAt;
+  final OnqFailureReason? failureReason;
+  final List<OnqServiceCheck> serviceChecks;
 
   OnqNodeResult copyWith({
     String? localKey,
@@ -36,6 +72,9 @@ final class OnqNodeResult {
     protocol: protocol ?? this.protocol,
     status: status ?? this.status,
     delayMs: delayMs ?? this.delayMs,
+    observedAt: observedAt,
+    failureReason: failureReason,
+    serviceChecks: serviceChecks,
   );
 
   Map<String, Object?> toJson() => {
@@ -44,6 +83,11 @@ final class OnqNodeResult {
     'protocol': protocol,
     'status': status.name,
     'delay_ms': delayMs,
+    if (observedAt != null)
+      'observed_at': observedAt!.toUtc().toIso8601String(),
+    if (serviceChecks.isNotEmpty)
+      'service_checks': [for (final check in serviceChecks) check.toJson()],
+    if (failureReason != null) 'failure_reason': failureReason!.code,
   };
 
   factory OnqNodeResult.fromJson(Map<String, Object?> json) => OnqNodeResult(
@@ -51,7 +95,17 @@ final class OnqNodeResult {
     originalName: json['original_name'] as String? ?? '',
     protocol: json['protocol'] as String? ?? 'unknown',
     status: onqResultStatusFromValue(json['status']),
-    delayMs: (json['delay_ms'] as num?)?.toInt(),
+    delayMs: json['delay_ms'] as int?,
+    observedAt: json['observed_at'] == null
+        ? null
+        : DateTime.parse(json['observed_at'] as String).toUtc(),
+    serviceChecks: [
+      for (final item in json['service_checks'] as List? ?? const [])
+        OnqServiceCheck.fromJson(Map<String, Object?>.from(item as Map)),
+    ],
+    failureReason: OnqFailureReason.values
+        .where((r) => r.code == json['failure_reason'])
+        .firstOrNull,
   );
 }
 
@@ -67,7 +121,12 @@ final class OnqMeasurementRound {
     required this.unifiedDelay,
     required this.trigger,
     required this.nodes,
-    this.country = 'CN',
+    this.clientVersion,
+    this.origin = OnqOrigin.native,
+    this.country = '',
+    this.networkConfirmed = false,
+    this.asn,
+    this.connection = 'unknown',
     this.province,
     this.city,
     this.isp = 'unknown',
@@ -80,11 +139,26 @@ final class OnqMeasurementRound {
   final String profileLabel;
   final String? subscriptionDomain;
   final String testUrl;
-  final int timeoutMs;
-  final bool unifiedDelay;
+  final int? timeoutMs;
+  final bool? unifiedDelay;
   final String trigger;
   final List<OnqNodeResult> nodes;
+  final String? clientVersion;
+  final OnqOrigin origin;
   final String country;
+  final bool networkConfirmed;
+  final int? asn;
+  final String connection;
+  bool get independent => origin != OnqOrigin.native;
+  bool get hasNetwork =>
+      networkConfirmed &&
+      (country.isNotEmpty ||
+          province != null ||
+          city != null ||
+          isp != 'unknown' ||
+          access != 'unknown' ||
+          asn != null ||
+          connection != 'unknown');
   final String? province;
   final String? city;
   final String isp;
@@ -103,7 +177,12 @@ final class OnqMeasurementRound {
     'timeout_ms': timeoutMs,
     'unified_delay': unifiedDelay,
     'trigger': trigger,
+    if (clientVersion != null) 'client_version': clientVersion,
+    'origin': origin.name,
     'country': country,
+    'network_confirmed': networkConfirmed,
+    'asn': asn,
+    'connection': connection,
     'province': province,
     'city': city,
     'isp': isp,
@@ -120,10 +199,15 @@ final class OnqMeasurementRound {
       profileLabel: json['profile_label'] as String? ?? '',
       subscriptionDomain: json['subscription_domain'] as String?,
       testUrl: json['test_url'] as String? ?? '',
-      timeoutMs: (json['timeout_ms'] as num?)?.toInt() ?? 5000,
-      unifiedDelay: json['unified_delay'] as bool? ?? true,
-      trigger: json['trigger'] as String? ?? 'manual',
-      country: json['country'] as String? ?? 'CN',
+      timeoutMs: json['timeout_ms'] as int?,
+      unifiedDelay: json['unified_delay'] as bool?,
+      trigger: json['trigger'] as String? ?? 'unknown',
+      clientVersion: json['client_version'] as String?,
+      origin: OnqOrigin.values.byName(json['origin'] as String? ?? 'native'),
+      networkConfirmed: json['network_confirmed'] == true,
+      country: json['country'] as String? ?? '',
+      asn: json['asn'] as int?,
+      connection: json['connection'] as String? ?? 'unknown',
       province: json['province'] as String?,
       city: json['city'] as String?,
       isp: json['isp'] as String? ?? 'unknown',

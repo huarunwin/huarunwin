@@ -177,9 +177,31 @@ void main() {
       await OnqGithubTokenStore().write('example-only');
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(MaterialApp(home: OnqSharePage(store: store!)));
+      var accountChecks = 0;
+      final client = github((options) {
+        expect(options.method, 'GET');
+        expect(options.uri.toString(), 'https://api.github.com/user');
+        accountChecks++;
+        return Response<Map<String, dynamic>>(
+          requestOptions: options,
+          statusCode: 200,
+          data: {'login': 'example'},
+        );
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OnqSharePage(
+            store: store!,
+            github: client,
+            version: () async => '1.2.0',
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Checkbox).first);
+      expect(
+        tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+        isTrue,
+      );
       await tester.pumpAndSettle();
       Future<void> tap(String label) async {
         if (find.text(label).evaluate().isEmpty) {
@@ -201,7 +223,8 @@ void main() {
       await tester.pumpAndSettle();
       await tap('全选');
       await tap('记住此订阅的节点选择');
-      await tap('检查脱敏并预览 JSON');
+      await tap('预览公开内容（1 个节点）');
+      await tap('最终 JSON');
       final json = tester
           .widget<SelectableText>(find.byType(SelectableText))
           .data!;
@@ -214,6 +237,8 @@ void main() {
       expect(json, isNot(contains('private-key')));
       await tap('确认并提交到 GitHub Issue');
       expect(find.text('确认公开分享？'), findsOneWidget);
+      expect(find.textContaining('@example'), findsOneWidget);
+      expect(accountChecks, 1);
       await tap('返回检查');
       expect(find.text('确认公开分享？'), findsNothing);
       expect(tester.takeException(), isNull);

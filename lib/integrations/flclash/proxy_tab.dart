@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:fl_clash/embedded.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show UncontrolledProviderScope;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,10 +48,12 @@ class ProxyViewport extends StatelessWidget {
     required this.sidebar,
     required this.dock,
     this.tabs,
+    this.banner,
     required this.child,
   });
 
   final EmbeddedTabs? tabs;
+  final Widget? banner;
   final bool active;
   final Widget? sidebar;
   final Widget? dock;
@@ -89,7 +93,13 @@ class ProxyViewport extends StatelessWidget {
                 sidebar: sidebar == null ? null : navigation,
                 dock: dock == null ? null : navigation,
                 inset: inset,
-                child: page,
+                child: Column(
+                  children: [
+                    if (banner != null)
+                      Localizations.override(context: context, child: banner!),
+                    Expanded(child: page),
+                  ],
+                ),
               ),
               child: child,
             ),
@@ -233,10 +243,11 @@ class _ProxyTabState extends State<_ProxyTab> {
     });
     try {
       final page = await _session.initialize(_palette!);
-      if (widget.onqStore case final store?) {
-        _onqAdapter = OnqProbeAdapter(store: store)..attach();
-      }
       if (mounted && generation == _generation) {
+        final store = widget.onqStore;
+        if (store != null && page is UncontrolledProviderScope) {
+          _onqAdapter = OnqProbeAdapter(store: store)..attach(page.container);
+        }
         setState(() {
           _page = page;
           _starting = false;

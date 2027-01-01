@@ -67,6 +67,13 @@ final class OnqGithubTokenStore {
   Future<void> write(String token) =>
       _tryStorage(() => _storage.write(key: _key, value: token));
 
+  Future<bool> forget() async =>
+      await _tryStorage(() async {
+        await _storage.delete(key: _key);
+        return true;
+      }) ??
+      false;
+
   Future<void> clear() => _tryStorage(() => _storage.delete(key: _key));
 }
 
@@ -222,6 +229,28 @@ final class OnqGithubClient {
       return await waitForAccessToken(authorization);
     } finally {
       _pendingDeviceCode = null;
+    }
+  }
+
+  Future<String> account(String token) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$_api/user',
+        options: Options(headers: _headers(token)),
+      );
+      final login = response.data?['login'];
+      if (response.statusCode != 200 ||
+          login is! String ||
+          !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(login)) {
+        throw const OnqGithubError('无法确认 GitHub 账号。');
+      }
+      return login;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401) {
+        await _tokens.clear();
+        throw const OnqGithubError('GitHub 授权已失效，请重新授权。');
+      }
+      throw const OnqGithubError('无法确认 GitHub 账号，未提交数据。');
     }
   }
 
