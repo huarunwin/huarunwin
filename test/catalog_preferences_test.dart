@@ -10,6 +10,7 @@ import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/app_download_button.dart';
 import 'package:huarunwin/ui/catalog_controls.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
+import 'package:huarunwin/ui/settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -253,9 +254,17 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('恢复默认平台筛选'), findsNothing);
-        await tester.ensureVisible(find.text('高级设置'));
+        final advanced = find.text('高级设置');
+        await tester.scrollUntilVisible(
+          advanced,
+          300,
+          scrollable: find.descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          ),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('高级设置'));
+        await tester.tap(advanced);
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('恢复默认平台筛选'));
         await tester.pumpAndSettle();
