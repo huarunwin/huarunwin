@@ -55,8 +55,12 @@ if ($CrossArm64) {
 
 $bundle = Join-Path $PWD "build/windows/$target/runner/Release"
 $proxyFiles = @('FlClashCore.exe', 'HuarunWinProxyHelper.exe', 'manifest.json', 'EnableLoopback.exe')
-foreach ($required in $proxyFiles + @('huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets')) {
-  if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) { throw "Missing Flutter bundle entry: $required" }
+foreach ($required in $proxyFiles + @('huarunwin.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat',
+    'data/flutter_assets/NativeAssetsManifest.json')) {
+  $entry = Join-Path $bundle $required
+  if (-not (Test-Path -LiteralPath $entry -PathType Leaf) -or (Get-Item -LiteralPath $entry).Length -eq 0) {
+    throw "Missing or empty Flutter bundle entry: $required"
+  }
 }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage, $output -Force | Out-Null

@@ -18,6 +18,8 @@ import 'package:huarunwin/ui/components.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'widget_downloads.dart';
+
 const examples = [
   CatalogApp(
     id: 'multi',
@@ -526,7 +528,7 @@ void main() {
       await SharedPreferences.getInstance(),
     );
     controller.snapshot = CatalogSnapshot(examples, DateTime.now());
-    downloads = DownloadManager(folder);
+    downloads = WidgetDownloads(folder);
   });
   tearDown(() async {
     controller.dispose();

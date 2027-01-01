@@ -13,6 +13,8 @@ import 'package:huarunwin/ui/compact_navigation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'widget_downloads.dart';
+
 const _platforms = {
   TargetPlatform.macOS: 'macOS',
   TargetPlatform.windows: 'Windows',
@@ -72,7 +74,7 @@ void main() {
     preferences = await SharedPreferences.getInstance();
     directory = Directory.systemTemp.createTempSync('catalog-preferences');
     repository = _PreferenceRepository(directory);
-    downloads = DownloadManager(directory);
+    downloads = WidgetDownloads(directory);
   });
   tearDown(() {
     controller?.dispose();

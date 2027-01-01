@@ -18,6 +18,8 @@ import 'package:huarunwin/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'widget_downloads.dart';
+
 const app = CatalogApp(
   id: 'scroll-example',
   name: '滚动示例应用',
@@ -47,7 +49,7 @@ class ScrollPages extends CatalogRepository {
       );
 }
 
-class ScrollDownloads extends DownloadManager {
+class ScrollDownloads extends WidgetDownloads {
   ScrollDownloads(super.directory);
   // These tests cover scrolling; filesystem refresh is tested separately.
   @override

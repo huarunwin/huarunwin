@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'material_tooltip.dart';
 import 'repository_test.dart' show HtmlAdapter;
 import 'site_widget_test.dart' show PublicPages;
+import 'widget_downloads.dart';
 
 String fixture(String name) =>
     File('test/fixtures/applications/$name.html').readAsStringSync();
@@ -300,7 +301,7 @@ void main() {
       await SharedPreferences.getInstance(),
     );
     controller.snapshot = CatalogSnapshot(mixedApps(), DateTime.now());
-    final downloads = DownloadManager(folder);
+    final downloads = WidgetDownloads(folder);
     addTearDown(() {
       controller.dispose();
       repository.client.close(force: true);

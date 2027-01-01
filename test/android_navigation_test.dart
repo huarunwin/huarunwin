@@ -22,6 +22,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'widget_downloads.dart';
+
 class NavigationPages extends CatalogRepository {
   NavigationPages(super.directory);
 
@@ -83,7 +85,7 @@ void main() {
                 platforms: const ['Android'],
               ),
           ], DateTime.now());
-    downloads = DownloadManager(folder);
+    downloads = WidgetDownloads(folder);
   });
 
   tearDown(() {

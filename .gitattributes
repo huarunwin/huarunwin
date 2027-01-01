@@ -3,3 +3,5 @@
 /assets/licenses/*.txt text eol=lf
 /assets/proxy/ca-certificates.crt -text
 /docs/privacy.md text eol=lf
+# Bash scripts must keep LF when checked out on Windows and run in WSL.
+*.sh text eol=lf

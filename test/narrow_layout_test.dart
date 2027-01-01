@@ -5,13 +5,14 @@ import 'package:huarunwin/data/models.dart';
 import 'package:huarunwin/data/repository.dart';
 import 'package:huarunwin/main.dart';
 import 'package:huarunwin/services/app_controller.dart';
-import 'package:huarunwin/services/downloads.dart';
 import 'package:huarunwin/ui/adaptive_dialog.dart';
 import 'package:huarunwin/ui/compact_navigation.dart';
 import 'package:huarunwin/ui/page_components.dart';
 import 'package:huarunwin/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'widget_downloads.dart';
 
 void viewport(WidgetTester tester, Size size, {double scale = 1}) {
   tester.view.physicalSize = size;
@@ -47,7 +48,7 @@ void main() {
                     source: '开源',
                   ),
               ], DateTime.now());
-        final downloads = DownloadManager(folder);
+        final downloads = WidgetDownloads(folder);
         addTearDown(() {
           controller.dispose();
           downloads.dispose();

@@ -21,6 +21,10 @@
 
 桌面打包自 2026-12-27 起纳入嵌入版 Concord、平台动态库和适用的助手。Windows 和 Linux 通过构建清单校验内核，Windows 安装版和便携包均需保留同一份清单。从 `pre.73` 后的构建起，Windows 由 [windows/loopback](../windows/loopback) 为每个目标架构编译华润赢回环工具。入口仍使用 `EnableLoopback.exe`，打包校验 PE 架构与内部名称 `HuarunWinLoopback`。发行源码包排除 Fork 中同名预编译文件，客户端源码含新实现。历史版本见[来源核查](verification.md#2026-12-29-windows-升级与发布准备)。代理助手的 Cargo 依赖纳入对应源码归档。
 
+Flutter 测试会在原生库旁生成带本机绝对路径的 `native_assets.json`。Linux 和 Windows 的 CMake 安装步骤排除该测试清单，保留动态库及应用使用的 `data/flutter_assets/NativeAssetsManifest.json`。Linux 压缩包启动检查会拒绝包含 `lib/native_assets.json` 或缺少有效运行清单文件的包。Windows 增量构建同时清理旧构建留在运行目录的测试清单。打包前检查运行清单等必需文件存在且非空，安装器与便携包继续使用同一份筛选后的运行目录。
+
+仓库的 `.gitattributes` 将 Shell 脚本固定为 LF，避免从 Windows 检出后在 WSL 中运行打包脚本时因 CRLF 解析失败，也让各平台随包附带的 Linux 更新脚本保持相同换行。
+
 Windows 托管回退参照 [FlClash 的构建矩阵](https://github.com/chen08209/FlClash/blob/main/.github/workflows/build.yaml)，分别使用 `windows-2022`（x64）与 `windows-11-arm`（ARM64），独立实现打包脚本，不复用代理服务或强制结束进程的安装逻辑。两种架构均通过 Flutter Action 读取 `.fvmrc`。x64 使用 `stable` 安装通道；若托管镜像[缺少 unzip](https://github.com/subosito/flutter-action/issues/408)，仅在该任务的临时目录提供兼容命令，使用 Windows 自带的 `tar.exe` 解压固定 Action 请求的 SDK ZIP，不在线安装额外工具。ARM64 因 stable 缺少原生主机 SDK 压缩包，参照 FlClash 使用 `master` 安装通道克隆 Flutter 后检出 `.fvmrc` 指定的精确 tag，由该 SDK 获取原生 ARM64 Dart；不跟随 master 最新提交。CI 不再下载 FVM 或维护其架构、入口与摘要配置。Windows Python 开启 UTF-8 模式以保存中文日志。PR 编译两种架构的 Debug 应用，dev／tag 构建 release 模式的完整运行目录。
 
 [package_windows.ps1](../tool/ci/package_windows.ps1) 从 Visual C++ Redist 的有效数字版本目录中按版本降序查找对应架构的运行库，跳过 `v143` 等工具集目录名；打包时排除 CMake 已复制到 Flutter 产物中的同名运行库，只从选定的 Redist 目录收集匹配目标架构的版本，再用 dumpbin 核对运行目录中各 EXE／DLL 引用的 Visual C++ DLL 均已随包提供，核对实际 PE 架构、应用身份和完整文本版本。便携 ZIP 包含主程序、插件 DLL、运行库及 Flutter data；[windows_setup.iss](../tool/ci/windows_setup.iss) 使用 Inno Setup 6 包装相同目录，默认安装到当前用户的应用目录，展示项目许可并提供开始菜单入口及可选桌面快捷方式。安装器使用稳定的应用 ID，覆盖安装沿系统确认和 Restart Manager 关闭应用流程，不调用 `taskkill`；卸载程序不删除客户端用户数据。WebView2 Runtime 缺失时仍由客户端引导打开微软官方渠道，不在打包或安装中静默下载。安装器资源中的厂商、产品名、完整版本和安装器标记须通过验证后才能上传。

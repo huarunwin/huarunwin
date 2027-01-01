@@ -167,7 +167,7 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
-        if (downloads.locations case final locations?)
+        if (downloads.locations != null || downloads.loadLocations != null)
           PageSection(
             title: '应用目录',
             bottomSpacing: 16,
@@ -176,15 +176,26 @@ class SettingsPage extends StatelessWidget {
                 title: '下载目录',
                 icon: Icons.folder_outlined,
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                onTap: () => Navigator.push(
-                  hostContext ?? context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => _DownloadDirectoryPage(
-                      locations: locations,
-                      copies: downloads.copies,
+                onTap: () async {
+                  if (downloads.locations == null) await downloads.restore();
+                  if (!context.mounted || hostContext?.mounted == false) return;
+                  final locations = downloads.locations;
+                  if (locations == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('下载目录暂时不可用，请稍后重试。')),
+                    );
+                    return;
+                  }
+                  await Navigator.push(
+                    hostContext ?? context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => _DownloadDirectoryPage(
+                        locations: locations,
+                        copies: downloads.copies,
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
           ),
