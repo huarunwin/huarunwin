@@ -13,6 +13,7 @@ import 'about_page.dart';
 import 'adaptive_dialog.dart';
 import 'app_updates.dart';
 import 'components.dart';
+import 'favorites_page.dart';
 import 'navigation_mode.dart';
 import 'page_components.dart';
 import 'theme.dart';
@@ -136,6 +137,36 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
+          ],
+        ),
+        PageSection(
+          bottomSpacing: 16,
+          children: [
+            PageRow(
+              title: '我的收藏',
+              icon: Icons.star_outline_rounded,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  ListenableBuilder(
+                    listenable: controller.favorites,
+                    builder: (_, _) =>
+                        Text('${controller.favorites.items.length}'),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18),
+                ],
+              ),
+              onTap: () => Navigator.push(
+                hostContext ?? context,
+                MaterialPageRoute<void>(
+                  builder: (_) => FavoritesPage(
+                    controller: controller,
+                    downloads: downloads,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
         if (proxyTools case final tools?) ...[

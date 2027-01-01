@@ -9,6 +9,7 @@ import '../data/site_parser.dart';
 import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/downloads.dart';
+import '../services/favorites.dart';
 import 'airport_catalog.dart';
 import 'airport_notice.dart';
 import 'content_image.dart';
@@ -17,6 +18,7 @@ import 'detail.dart';
 import 'detail_components.dart';
 import 'app_library_page.dart';
 import 'app_library_navigation.dart';
+import 'favorite_button.dart';
 import 'mac_window.dart';
 import 'page_components.dart';
 import 'catalog_controls.dart';
@@ -650,6 +652,7 @@ class SitePageState extends State<SitePage> {
     SiteDocument? doc, {
     bool service = false,
     bool showMenu = true,
+    Favorite? favorite,
   }) => [
     if (service && doc != null && doc.service == null)
       IconButton(
@@ -663,7 +666,9 @@ class SitePageState extends State<SitePage> {
         }),
         icon: const Icon(Icons.search_rounded),
       ),
-    if (service && doc?.reading != null)
+    if (service &&
+        doc?.reading != null &&
+        (favorite == null || MediaQuery.sizeOf(context).width >= 360))
       IconButton(
         tooltip: '阅读目录',
         onPressed: _outline,
@@ -676,6 +681,8 @@ class SitePageState extends State<SitePage> {
         icon: const Icon(Icons.toc_rounded),
       ),
     RefreshIconButton(loading: loading, onPressed: () => _load(refresh: true)),
+    if (favorite != null)
+      FavoriteButton(favorites: widget.controller.favorites, item: favorite),
     if (service || doc?.directory == false)
       ShareLinkButton(url: pageUrl, title: doc?.title ?? '华润赢'),
     if (showMenu)
@@ -770,7 +777,15 @@ class SitePageState extends State<SitePage> {
     if (serviceDirectory) {
       final isVps = uri.pathSegments.firstOrNull == 'vps';
       final catalog = isVps ? VpsCatalog.new : AirportCatalog.new;
+      final provider = isVps && doc != null ? Favorite.site(doc) : null;
       return catalog(
+        providerAction: provider == null
+            ? null
+            : FavoriteButton(
+                favorites: widget.controller.favorites,
+                item: provider,
+                subject: '厂商「${provider.title}」',
+              ),
         key: ObjectKey(catalogIdentity),
         document:
             doc ??
@@ -945,7 +960,13 @@ class SitePageState extends State<SitePage> {
                                 child: PageHeader(
                                   title: '',
                                   showBackButton: !widget.embedded,
-                                  actions: _pageActions(doc, service: true),
+                                  actions: _pageActions(
+                                    doc,
+                                    service: true,
+                                    favorite: doc == null
+                                        ? null
+                                        : Favorite.site(doc),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1045,7 +1066,10 @@ class SitePageState extends State<SitePage> {
         title:
             doc?.title ?? SiteRoutes.sections[Uri.parse(pageUrl).path] ?? '华润赢',
         showBackButton: !widget.embedded,
-        actions: _pageActions(doc),
+        actions: _pageActions(
+          doc,
+          favorite: doc == null || doc.directory ? null : Favorite.site(doc),
+        ),
       ),
       if (doc != null) ...[
         if (collecting) const LinearProgressIndicator(minHeight: 2),

@@ -7,6 +7,7 @@ import '../data/models.dart';
 import '../services/app_controller.dart';
 import '../services/app_library.dart';
 import '../services/downloads.dart';
+import '../services/favorites.dart';
 import '../services/mac_downloads.dart';
 import 'components.dart';
 import 'detail_components.dart';
@@ -14,6 +15,7 @@ import 'app_library_page.dart';
 import 'app_library_navigation.dart';
 import 'app_download_button.dart';
 import 'app_updates.dart';
+import 'favorite_button.dart';
 import 'mac_window.dart';
 import 'page_components.dart';
 import 'share_link_button.dart';
@@ -290,7 +292,9 @@ class _DetailPageState extends State<DetailPage> {
                     ),
                   ),
                   icon: const Icon(Icons.menu_book_outlined, size: 18),
-                  label: Text(detail.app.highRisk ? '安全公告与处理步骤' : '完整指南、来源与关联阅读'),
+                  label: Text(
+                    detail.app.highRisk ? '安全公告与处理步骤' : '完整指南、来源与关联阅读',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -335,6 +339,12 @@ class _DetailPageState extends State<DetailPage> {
                           tooltip: '刷新详情',
                           loading: loading,
                           onPressed: refresh,
+                        ),
+                        FavoriteButton(
+                          favorites: widget.controller.favorites,
+                          item: Favorite.application(
+                            lastSnapshot?.details.app ?? widget.app,
+                          ),
                         ),
                         if (!widget.app.highRisk)
                           ShareLinkButton(

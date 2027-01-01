@@ -62,6 +62,7 @@ Android 在 `HomePage` 初始化时读取本机偏好 `navigationMode`。仅 And
 | `lib/ui/sidebar.dart` | 桌面侧栏形状、选中反馈、展开／图标栏动画与滚动边缘；目录及栏目导航状态仍由 `home.dart` 管理 |
 | `lib/ui/detail.dart`、`lib/ui/detail_components.dart` | 应用详情与获取入口、元信息、展开阅读、截图浏览 |
 | `lib/ui/site_page.dart`、`lib/ui/site_reader.dart` | 栏目导航、原生列表／筛选、跨页加载与阅读组件 |
+| `lib/services/favorites.dart`、`lib/ui/favorite_button.dart`、`lib/ui/favorites_page.dart` | 本机收藏、星标状态及收藏列表 |
 | `lib/ui/reading_catalog.dart` | 动态、人物、文章、内核和协议的响应式目录、分类筛选及内容卡片 |
 | `lib/ui/web_page.dart`、`lib/ui/corrections_page.dart` | 共用应用内 WebView、返回、刷新及失败重试；纠错入口单独保留固定地址与主题同步 |
 | `lib/ui/web_form_autofill.dart` | Android 顶层 HTTPS 页面加载完成后及动态表单获得焦点时，按字段类型、名称和登录标识补充缺失的 `username`、`current-password`。跳过跨源提交、已关闭自动填充、多个密码框及可识别的注册、改密等表单。脚本不读取输入值，不向 Dart 回传表单。由 WebView 处理自动填充会话与提交，保存提示由系统服务决定 |
@@ -72,6 +73,8 @@ Android 在 `HomePage` 初始化时读取本机偏好 `navigationMode`。仅 And
 | `android/app/src/main/kotlin/win/huarun/huarunwin/ApkInstaller.kt` | 私有 APK 验证、安装来源权限、系统安装结果与应用打开 |
 | `test/fixtures/` | 真实网页整理的 HTML 样本 |
 | `tool/check_installer.py` | 使用本地生成安装包的原生验证 |
+
+2027-01-01 起，`AppController` 持有独立的 `Favorites`，设置计数、详情星标和[我的收藏](features.md#我的收藏)监听同一份状态。宿主偏好 `contentFavorites.v1` 保存逐条编码的收藏时间、公开目录应用快照或站内条目类型、标题、地址和摘要。写入成功后更新列表，恢复时跳过损坏记录。应用沿用 `CatalogApp.key`（类型和 slug），优先使用当前目录信息，缺失时使用收藏快照。站内条目按主站路径去重，厂商分页归入对应厂商链接。切换内容来源、清理 HTML 缓存或移除下载不删除收藏。列表使用本地图标，不逐条请求详情或图片。
 
 内容缓存及下载历史保存在本机应用支持目录；macOS 为 `~/Library/Application Support/win.huarun.huarunwin/`。下载历史仍固定为该目录下的 `downloads/tasks.json`，不随安装包保存目录切换，继续兼容旧列表格式。偏好由 SharedPreferences 持久化。详情按需加载，默认缓存有效期 30 分钟。
 
@@ -125,7 +128,7 @@ Android 自选共享目录采用 Neo Store 的完成后复制方式，独立于 
 
 下载任务分别保存 `copyUri`、`copyDirectory`、`copyError` 和 `copyPending`，副本失败不改写下载或安装状态。中断后保留明确提示，由用户主动重试；保存期间禁止删除原始任务，重复保存不会并发执行，取消和系统停止前台服务会传递到原生复制。应用库列表展示正在保存或失败提示，原始包卡片提供保存、取消及重试入口。前台服务在副本保存期间继续显示任务；文件夹切换与复制在原生端串行执行，已排队但目标已更改的请求明确失败并允许重试。恢复默认不取消已开始的副本，删除应用内记录不删除共享副本。此功能不自动清理已完成副本，也不把它们用于客户端安装。
 
-2026-10-17 按产品要求移除收藏功能，包括桌面／手机导航入口、卡片／列表／详情页按钮及收藏偏好读写；以下早期验证中的收藏记录仅反映当时版本。
+历史记录（已由 2027-01-01 的本地收藏方案取代）：2026-10-17 按产品要求移除收藏功能，包括桌面／手机导航入口、卡片／列表／详情页按钮及收藏偏好读写；以下早期验证中的收藏记录仅反映当时版本。
 
 本次静态分析、89 项回归测试及 macOS Release 构建通过；测试覆盖手机四个导航入口切换和搜索条件保留，Mac 实际确认侧栏、卡片及详情操作栏已移除收藏。
 

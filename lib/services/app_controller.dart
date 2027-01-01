@@ -8,9 +8,11 @@ import '../data/catalog_filters.dart';
 import '../data/repository.dart';
 import 'content_sources.dart';
 import 'download_platform.dart';
+import 'favorites.dart';
 
 class AppController extends ChangeNotifier {
-  AppController(this.repository, this.preferences) {
+  AppController(this.repository, this.preferences)
+    : favorites = Favorites(preferences) {
     sources.restore(preferences);
     _sourceRevision = sources.revision;
     sources.addListener(_sourceChanged);
@@ -36,6 +38,7 @@ class AppController extends ChangeNotifier {
 
   final CatalogRepository repository;
   final SharedPreferences preferences;
+  final Favorites favorites;
   ContentSources get sources => repository.sources;
   late int _sourceRevision;
   int _catalogRun = 0;
@@ -300,6 +303,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     sources.removeListener(_sourceChanged);
+    favorites.dispose();
     stopDateLoading();
     super.dispose();
   }

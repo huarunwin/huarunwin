@@ -15,6 +15,7 @@ class VpsCatalog extends ServiceCatalog {
     required super.onOpen,
     required super.actions,
     required super.footer,
+    super.providerAction,
     super.showHeader,
     super.hasSnapshot,
     super.switchingDirectory,

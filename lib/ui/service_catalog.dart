@@ -30,6 +30,7 @@ class ServiceCatalog extends StatefulWidget {
     required this.onOpen,
     required this.actions,
     required this.footer,
+    this.providerAction,
     this.showHeader = true,
     this.hasSnapshot = true,
     this.switchingDirectory = false,
@@ -47,6 +48,7 @@ class ServiceCatalog extends StatefulWidget {
   final VoidCallback onCollect, onStop;
   final ValueChanged<String> onOpen;
   final List<Widget> actions;
+  final Widget? providerAction;
   final bool showHeader;
   final Widget footer;
   final Widget? reference;
@@ -458,7 +460,12 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
               ),
               if (compact && _hasFilterMenus) ...[
                 const SizedBox(height: 12),
-                _compactFilters(),
+                Row(
+                  children: [
+                    ?widget.providerAction,
+                    Expanded(child: _compactFilters()),
+                  ],
+                ),
               ],
               if (!compact && _hasFilterMenus && !combineControls) ...[
                 const SizedBox(height: 12),
@@ -512,6 +519,7 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
                     if (_isVps) ...[
                       if (_providerLinks.isNotEmpty)
                         _vpsProviderMenu(compact: !desktop),
+                      ?widget.providerAction,
                       if (_directoryLinks.isNotEmpty)
                         _vpsDirectoryMenu(compact: !desktop),
                     ] else
@@ -818,6 +826,7 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (hasProvider) fit(_vpsProviderMenu(compact: compact)),
+            ?widget.providerAction,
             for (final entry in facets.entries)
               fit(
                 CatalogMenu<String>(
