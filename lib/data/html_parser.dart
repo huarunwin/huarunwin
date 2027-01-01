@@ -4,6 +4,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
 import 'models.dart';
+import 'catalog_filters.dart';
 
 class PageFormatException implements Exception {
   const PageFormatException(this.message);
@@ -13,6 +14,9 @@ class PageFormatException implements Exception {
 }
 
 class SiteHtmlParser {
+  static String? _projectDate(String? value) =>
+      value?.length == 10 && catalogDate(value) != null ? value : null;
+
   static final origin = Uri.parse('https://huarun.win');
 
   static String text(Element? element) =>
@@ -158,6 +162,8 @@ class SiteHtmlParser {
                   .where((value) => value.isNotEmpty)
                   .toList(),
         versionSummary: text(card.querySelector('.card-decision-info')),
+        projectStart: _projectDate(card.attributes['data-project-start-v1']),
+        archived: card.classes.contains('app-card-archived'),
         catalogUpdatedAt: card.attributes['data-updated-v1'],
         name: name,
         url: href,
@@ -272,15 +278,25 @@ class SiteHtmlParser {
         labelNode?.querySelector('.detail-specs-label-desktop') ?? labelNode,
       );
       final platforms = row
-          .querySelectorAll('.detail-platform-links a')
+          .querySelectorAll(
+            '.detail-platform-links a, .detail-store-link-list a',
+          )
           .map(text)
           .where((value) => value.isNotEmpty);
+      final detailValue =
+          row.querySelector('.detail-specs-summary') ??
+          row.querySelector('.detail-specs-value');
+      final parts = const {'主导开发', '代码仓库'}.contains(label)
+          ? detailValue
+                ?.querySelectorAll('a, .detail-fact-sub')
+                .map(text)
+                .where((v) => v.isNotEmpty)
+          : null;
       final value = platforms.isNotEmpty
           ? platforms.join(' · ')
-          : text(
-              row.querySelector('.detail-specs-summary') ??
-                  row.querySelector('.detail-specs-value'),
-            );
+          : parts != null && parts.isNotEmpty
+          ? parts.join(' · ')
+          : text(detailValue);
       if (label.isNotEmpty && value.isNotEmpty) facts[label] = value;
     }
     final platformVersions = <String, String>{};
@@ -290,6 +306,7 @@ class SiteHtmlParser {
       'Windows 版本': 'Windows',
       'Android 版本': 'Android',
       'iOS 版本': 'iOS',
+      'tvOS 版本': 'tvOS',
       'Linux 版本': 'Linux',
     };
     for (final term in doc.querySelectorAll('.detail-release-list dt')) {
@@ -356,8 +373,19 @@ class SiteHtmlParser {
         .where((s) => s.isNotEmpty)
         .toList();
     if (platforms.isEmpty) platforms.addAll(summary.platforms);
+    final start = doc
+        .querySelectorAll(
+          '[aria-labelledby="about-title"] > p, .detail-intro > p',
+        )
+        .where((p) => text(p).startsWith('项目起始时间'))
+        .firstOrNull;
+    final date =
+        _projectDate(start?.querySelector('time')?.attributes['datetime']) ??
+        summary.projectStart;
     final app = CatalogApp(
       id: summary.id,
+      projectStart: date,
+      archived: summary.archived,
       type: summary.type,
       alias: text(doc.querySelector('.detail-alias')).isEmpty
           ? summary.alias
@@ -449,11 +477,50 @@ class SiteHtmlParser {
         doc.querySelector('.detail-intro') ??
         doc.querySelector('section[aria-labelledby="intro-title"]') ??
         doc.querySelector('section[aria-labelledby="about-title"]');
-    final paragraphs = description
-        ?.querySelectorAll('p')
-        .map(text)
-        .where((v) => v.isNotEmpty)
-        .join('\n\n');
+    final evidence = start?.querySelector('a[href]');
+    final evidenceUrl = Uri.tryParse(
+      webUrl(evidence?.attributes['href'], base) ?? '',
+    );
+    List<RelatedEntry> related(
+      String selector,
+      String labels, {
+      bool person = false,
+    }) {
+      final entries = <String, RelatedEntry>{};
+      for (final anchor in doc.querySelectorAll(selector)) {
+        final name = text(anchor.querySelector('strong'));
+        final url = webUrl(anchor.attributes['href'], base);
+        if (url == null || name.isEmpty) continue;
+        final uri = Uri.parse(url);
+        if (person
+            ? uri.origin != origin.origin ||
+                  uri.userInfo.isNotEmpty ||
+                  uri.pathSegments.length != 2 ||
+                  uri.pathSegments.first != 'people'
+            : ApplicationType.fromUrl(uri) == null) {
+          continue;
+        }
+        entries[url] = (
+          name: name,
+          url: url,
+          image: webUrl(anchor.querySelector('img')?.attributes['src'], base),
+          subtitle: anchor
+              .querySelectorAll(labels)
+              .map(text)
+              .where((s) => s.isNotEmpty)
+              .join(' · '),
+        );
+      }
+      return entries.values.toList();
+    }
+
+    final paragraphs =
+        (description?.querySelector('.detail-description') ?? description)
+            ?.querySelectorAll('p')
+            .where((p) => p != start)
+            .map(text)
+            .where((v) => v.isNotEmpty)
+            .join('\n\n');
     String? metadataText(String key) {
       final value = jsonLd[key];
       return value is String && value.trim().isNotEmpty ? value : null;
@@ -485,12 +552,48 @@ class SiteHtmlParser {
       screenshots: screenshots,
       downloads: links.values.toList(),
       facts: facts,
+      projectStart: date,
+      startEvidence:
+          !withdrawn &&
+              date != null &&
+              evidenceUrl != null &&
+              evidenceUrl.scheme == 'https' &&
+              evidenceUrl.host.isNotEmpty &&
+              evidenceUrl.userInfo.isEmpty &&
+              !heldDistributionUrl(evidenceUrl)
+          ? (
+              label: text(evidence).replaceAll('↗', '').trim(),
+              url: evidenceUrl.toString(),
+              note: evidence?.attributes['title'] ?? '',
+            )
+          : null,
+      people: related(
+        '.detail-people-card',
+        '.detail-people-relation, .detail-people-role',
+        person: true,
+      ),
+      relatedApps: related('.related-app-grid a', 'small'),
       notices: doc
           .querySelectorAll(
             '.detail-notice, [data-client-security="impersonated"]',
           )
-          .map(text)
-          .where((v) => v.isNotEmpty)
+          .map((node) {
+            final heading = text(node.querySelector('h2, h3'));
+            final paragraphs = node
+                .querySelectorAll('p')
+                .map(text)
+                .where((v) => v.isNotEmpty);
+            if (paragraphs.isEmpty ||
+                !paragraphs.first.startsWith(heading) ||
+                heading.isEmpty) {
+              return text(node);
+            }
+            final copy = node.clone(true);
+            copy.querySelector('h2, h3')?.remove();
+            return text(copy);
+          })
+          .where((v) => v.isNotEmpty && v != app.description)
+          .toSet()
           .toList(),
       officialUrl: webUrl(
         doc.querySelector('.detail-official-link')?.attributes['href'],

@@ -105,6 +105,8 @@ class SiteItem {
     this.airportQuotes = const [],
     this.actions = const [],
     this.price,
+    this.monthlyPrice,
+    this.telegramMembers,
     this.memory,
     this.traffic,
     this.stars,
@@ -120,7 +122,7 @@ class SiteItem {
   final List<AirportQuote> airportQuotes;
   final List<SiteLink> actions;
   // Only explicitly published numeric values are populated. Unknown is null.
-  final double? price, memory, traffic, stars;
+  final double? price, monthlyPrice, telegramMembers, memory, traffic, stars;
   final String byline, date;
   final DateTime? publishedAt;
   String get searchable => [
@@ -131,6 +133,8 @@ class SiteItem {
     date,
     ...badges,
     ...?facets['付款周期'],
+    ...?facets['分类'],
+    ...?facets['IP 类型'],
     for (final entry in facts.entries) '${entry.key} ${entry.value}',
   ].join(' ').toLowerCase();
 }
@@ -165,7 +169,7 @@ class SiteDocument {
   final SiteReadingDetails? reading;
 }
 
-enum SiteReadingKind { feed, person, article, history, core, protocol }
+enum SiteReadingKind { wiki, feed, person, article, history, core, protocol }
 
 /// Identity extracted from visible article headers. The overview remains in the
 /// block tree, keeping every header field available to search and deep links.
@@ -290,6 +294,12 @@ class SiteQuery {
         final order = switch (sort) {
           'name' => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
           'price' => number(a.price, b.price),
+          'monthly' => number(a.monthlyPrice, b.monthlyPrice),
+          'telegram' => number(
+            a.telegramMembers,
+            b.telegramMembers,
+            descending: true,
+          ),
           'priceDesc' => number(a.price, b.price, descending: true),
           'memory' => number(a.memory, b.memory, descending: true),
           'stars' => number(a.stars, b.stars, descending: true),

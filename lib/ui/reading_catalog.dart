@@ -10,6 +10,7 @@ import 'page_components.dart';
 import 'theme.dart';
 
 IconData readingIcon(SiteReadingKind kind) => switch (kind) {
+  SiteReadingKind.wiki => Icons.auto_stories_outlined,
   SiteReadingKind.feed => Icons.rss_feed_rounded,
   SiteReadingKind.person => Icons.person_outline_rounded,
   SiteReadingKind.article => Icons.menu_book_outlined,

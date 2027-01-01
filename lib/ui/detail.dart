@@ -10,6 +10,7 @@ import '../services/downloads.dart';
 import '../services/favorites.dart';
 import '../services/mac_downloads.dart';
 import 'components.dart';
+import 'content_image.dart';
 import 'detail_components.dart';
 import 'app_library_page.dart';
 import 'app_library_navigation.dart';
@@ -78,7 +79,13 @@ class _DetailPageState extends State<DetailPage> {
         widget.app,
         refresh: refresh,
       );
-      if (mounted && generation == _generation) lastSnapshot = result;
+      if (mounted && generation == _generation) {
+        lastSnapshot = result;
+        widget.controller.rememberStart(
+          widget.app,
+          result.details.projectStart,
+        );
+      }
       return result;
     } finally {
       if (mounted && generation == _generation) setState(() => loading = false);
@@ -176,7 +183,24 @@ class _DetailPageState extends State<DetailPage> {
             : compact
             ? detail.app.description
             : '';
+        const projectKeys = {'主导开发', '代码仓库', '软件许可', '许可证'};
+        final groups = {
+          '项目信息': {
+            if (!detail.app.highRisk) '项目起始时间': detail.projectStart ?? '未知',
+            for (final e in detail.facts.entries)
+              if (projectKeys.contains(e.key)) e.key: e.value,
+          },
+          '详细信息': {
+            for (final e in detail.facts.entries)
+              if (!projectKeys.contains(e.key)) e.key: e.value,
+          },
+        };
         final sections = <Widget>[
+          if (detail.notices.isNotEmpty)
+            DetailSection(
+              title: '使用提示',
+              child: DetailText(detail.notices.join('\n\n')),
+            ),
           if (detail.screenshots.isNotEmpty)
             AppScreenshotGallery(urls: detail.screenshots),
           if (detail.changelog.isNotEmpty || compact && hasReleaseInfo)
@@ -216,37 +240,102 @@ class _DetailPageState extends State<DetailPage> {
               title: '相关链接',
               child: AppCommunityLinks(links: detail.communityLinks),
             ),
-          if (detail.notices.isNotEmpty)
-            DetailSection(
-              title: '使用提示',
-              child: DetailText(detail.notices.join('\n\n')),
-            ),
-          if (detail.facts.isNotEmpty)
-            DetailSection(
-              title: '详细信息',
-              child: Column(
-                children: [
-                  for (final entry in detail.facts.entries)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 100,
-                            child: Text(
-                              entry.key,
-                              style: TextStyle(color: colors.onSurfaceVariant),
+          for (final group in groups.entries)
+            if (group.value.isNotEmpty)
+              DetailSection(
+                title: group.key,
+                child: Column(
+                  children: [
+                    for (final entry in group.value.entries)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 100,
+                              child: Text(
+                                entry.key,
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(child: SelectableText(entry.value)),
-                        ],
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(entry.value),
+                                  if (entry.key == '项目起始时间' &&
+                                      detail.startEvidence != null)
+                                    TextButton.icon(
+                                      onPressed: () => openLink(
+                                        context,
+                                        detail.startEvidence!.url,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.open_in_new_rounded,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        [
+                                              detail.startEvidence!.label,
+                                              detail.startEvidence!.note,
+                                            ]
+                                            .where((s) => s.isNotEmpty)
+                                            .join(' · '),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+          for (final group in {
+            '相关人物': detail.people,
+            '关联应用': detail.relatedApps,
+          }.entries)
+            if (group.value.isNotEmpty)
+              DetailSection(
+                title: group.key,
+                child: Column(
+                  children: [
+                    for (final entry in group.value)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: entry.image == null
+                            ? null
+                            : ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: ContentImage(
+                                  imageUrl: entry.image!,
+                                  width: 42,
+                                  height: 42,
+                                  fit: BoxFit.contain,
+                                  errorWidget: (_, _, _) =>
+                                      const Icon(Icons.link_rounded),
+                                ),
+                              ),
+                        title: Text(entry.name),
+                        subtitle: entry.subtitle.isEmpty
+                            ? null
+                            : Text(entry.subtitle),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => openPublicPage(
+                          context,
+                          entry.url,
+                          widget.controller,
+                          widget.downloads,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
           DetailSection(
             title: detail.app.highRisk ? '风险来源' : '官方渠道',
             child: _channels(detail),

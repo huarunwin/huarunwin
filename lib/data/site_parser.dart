@@ -10,6 +10,7 @@ class SiteRoutes {
   static const sections = <String, String>{
     '/vps': 'VPS',
     '/jichang': '机场',
+    '/wiki': '百科',
     '/feed': '生态动态',
     '/people': '人物',
     '/history/apps': '应用纪事',
@@ -79,6 +80,7 @@ class SiteRoutes {
 
   static SiteReadingKind? readingKind(Uri uri) =>
       switch (uri.pathSegments.firstOrNull) {
+        'wiki' => SiteReadingKind.wiki,
         'feed' => SiteReadingKind.feed,
         'people' =>
           uri.pathSegments.elementAtOrNull(2) == 'feed'
@@ -97,9 +99,13 @@ class SiteRoutes {
     ['people'] ||
     ['people', 'pioneers' || 'contributors' || 'historical'] => true,
     ['people', _, 'feed'] || ['people', _, 'feed', 'page', _] => true,
-    ['articles'] || ['cores'] || ['protocols'] => true,
+    ['wiki'] || ['articles'] || ['cores'] || ['protocols'] => true,
     _ => false,
   };
+
+  static bool airportDirectory(Uri uri) =>
+      RegExp(r'^/jichang(?:/order/(?:price|telegram))?(?:/page/[1-9]\d*)?$')
+          .hasMatch(uri.path);
 
   static bool vpsDirectory(Uri uri) => switch (uri.pathSegments) {
     ['vps'] => true,
@@ -143,6 +149,12 @@ class PublicSiteParser {
     if (root == null || doc.querySelector('h1') == null) {
       throw const PageFormatException('暂时无法识别这个栏目的内容，请刷新或查看原网页。');
     }
+    final subtitle = root.querySelector('.wiki-main-column h1 .subtitle');
+    if (subtitle != null) {
+      final heading = subtitle.parent!;
+      subtitle.remove();
+      heading.parent?.append(Element.tag('p')..text = _text(subtitle));
+    }
     final title = _text(root.querySelector('h1'));
     final kind = SiteRoutes.readingKind(_base);
     _editorial = kind != null;
@@ -152,7 +164,7 @@ class PublicSiteParser {
     final directory =
         root.classes.contains('catalog') ||
         root.querySelector(
-              '.people-directory, .article-index-list, '
+              '.wiki-directory, .people-directory, .article-index-list, '
               '.feed-directory',
             ) !=
             null ||
@@ -214,7 +226,7 @@ class PublicSiteParser {
     );
     final pagination = pageNav == null
         ? <SiteLink>[]
-        : _links(pageNav, keepLabels: true);
+        : _links(pageNav, keepLabels: true).map(_paginationLink).toList();
     final next = pagination
         .where((l) => l.label.contains('下一页'))
         .firstOrNull
@@ -225,6 +237,57 @@ class PublicSiteParser {
         ?.url;
     final items = <SiteItem>[];
     if (directory) {
+      if (kind == SiteReadingKind.wiki) {
+        final seen = <String>{};
+        for (final section in root.querySelectorAll(
+          '.wiki-directory section[data-wiki-category]',
+        )) {
+          final category = _text(section.querySelector('h2'));
+          for (final link in section.querySelectorAll(
+            'a.wiki-card, a.wiki-static-link',
+          )) {
+            final href = _href(link);
+            final uri = Uri.tryParse(href ?? '');
+            final compact = link.classes.contains('wiki-static-link');
+            final name = compact
+                ? _text(link)
+                : _text(link.querySelector('.wiki-card-title span'));
+            if (uri == null ||
+                !SiteRoutes.isNative(uri) ||
+                uri.pathSegments.length < 2 ||
+                uri.pathSegments.first != 'wiki' ||
+                name.isEmpty ||
+                !seen.add(uri.toString())) {
+              continue;
+            }
+            items.add(
+              SiteItem(
+                title: name,
+                url: uri.toString(),
+                image: _url(link.querySelector('img')?.attributes['src']),
+                subtitle: link
+                    .querySelectorAll(
+                      '.wiki-card-alias, .wiki-person-alias, .wiki-person-role',
+                    )
+                    .map(_text)
+                    .join(' · '),
+                summary: compact
+                    ? _text(link.nextElementSibling).replaceFirst('· ', '')
+                    : _text(link.querySelector('.wiki-card-summary')),
+                badges: [
+                  if (link.querySelector('.wiki-card-badge') case final badge?)
+                    _text(badge)
+                  else
+                    category,
+                ],
+                facets: {
+                  '分类': [category],
+                },
+              ),
+            );
+          }
+        }
+      }
       for (final card in root.querySelectorAll(
         'article.app-card, article.vps-card, article.person-card, '
         '.feed-preview-card, a.article-index-card, a.core-profile-card',
@@ -249,7 +312,7 @@ class PublicSiteParser {
       // Directory identity is rendered once by the native heading. Preserve
       // editorial notes while removing the now-empty website card partitions.
       for (final node in root.querySelectorAll(
-        'h1, .people-page-heading, .directory-search-intent, '
+        'h1, .wiki-directory, .people-page-heading, .directory-search-intent, '
         '.people-partitions-container, .feed-section-heading, '
         '.feed-sidebar, .feed-list-heading',
       )) {
@@ -263,6 +326,7 @@ class PublicSiteParser {
       '.topbar, .mobile-site-tabs, #article-site-header, '
       '.directory-controls, .directory-actions, .result-row, '
       '.active-filter-chips, .directory-compact-heading, '
+      '.wiki-sidebar, .vps-restore-status, .vps-catalog-status, .vps-page-count, [data-annual-banner], '
       '.vps-pagination, .airport-pagination, .feed-pagination, '
       '.history-section-nav, .people-tier-bar, .people-category-bar, '
       '.feed-filters, .vps-topic-navigation, .vps-tag-filters, .feed-load-more, '
@@ -319,7 +383,7 @@ class PublicSiteParser {
   ) {
     final hero = switch (kind) {
       SiteReadingKind.person => root.querySelector('.person-article-hero'),
-      SiteReadingKind.article => root.querySelector(
+      SiteReadingKind.wiki || SiteReadingKind.article => root.querySelector(
         '.article-content article > header',
       ),
       SiteReadingKind.core ||
@@ -338,6 +402,7 @@ class PublicSiteParser {
     final summary = <SiteText>[];
     var eyebrow = switch (kind) {
       SiteReadingKind.person => '人物小传',
+      SiteReadingKind.wiki => '百科',
       SiteReadingKind.article => '独家文章',
       SiteReadingKind.feed => '生态动态',
       SiteReadingKind.history => '技术与纪事',
@@ -391,7 +456,7 @@ class PublicSiteParser {
                 <Element>[]) {
           node.remove();
         }
-      case SiteReadingKind.article:
+      case SiteReadingKind.wiki || SiteReadingKind.article:
         meta(hero?.querySelector('.meta'));
         final label = _text(hero?.querySelector('.eyebrow'));
         if (label.isNotEmpty) eyebrow = label;
@@ -514,7 +579,21 @@ class PublicSiteParser {
       );
       if (quotes.length == 1) {
         final amount = quotes.single.querySelector('.vps-card-price');
-        final reference = quotes.single.querySelector('.vps-reference-price');
+        final dock = root.querySelector('.vps-purchase-dock');
+        final action = dock?.querySelector('[data-vps-purchase]');
+        final sameQuote =
+            const [
+              'data-vps-amount-minor',
+              'data-vps-billing-months',
+              'data-vps-currency',
+            ].every(
+              (key) =>
+                  quotes.single.attributes[key]?.isNotEmpty == true &&
+                  quotes.single.attributes[key] == action?.attributes[key],
+            );
+        final reference =
+            quotes.single.querySelector('.vps-reference-price') ??
+            (sameQuote ? dock?.querySelector('.vps-reference-price') : null);
         price = _text(amount);
         referencePrice = _text(reference);
         referenceNote = reference?.attributes['title'] ?? '';
@@ -574,7 +653,7 @@ class PublicSiteParser {
     hero.remove();
     purchaseNode?.remove();
     for (final node in root.querySelectorAll(
-      '.detail-nav, .airport-desktop-purchase, .airport-mobile-purchase',
+      '.detail-nav, .vps-purchase-dock, .airport-desktop-purchase, .airport-mobile-purchase',
     )) {
       node.remove();
     }
@@ -754,6 +833,25 @@ class PublicSiteParser {
     ];
   }
 
+  // The query link targets the interactive site. Static readers need the
+  // corresponding published order path, including after page one.
+  SiteLink _paginationLink(SiteLink link) {
+    final uri = Uri.parse(link.url);
+    final order = _base.pathSegments.elementAtOrNull(2);
+    if (!SiteRoutes.isNative(uri) ||
+        !_base.path.startsWith('/jichang/order/') ||
+        !const {'price', 'telegram'}.contains(order) ||
+        uri.queryParameters['sort'] != order ||
+        !RegExp(r'^/jichang(/page/\d+)?$').hasMatch(uri.path)) {
+      return link;
+    }
+    return SiteLink(
+      link.label,
+      '${SiteRoutes.origin}${uri.path.replaceFirst('/jichang', '/jichang/order/$order')}',
+      selected: link.selected,
+    );
+  }
+
   String _cardTitle(Element card) {
     final name = _text(card.querySelector('.airport-entry-name'));
     if (name.isNotEmpty) return name;
@@ -788,7 +886,12 @@ class PublicSiteParser {
       for (final dt in dl.querySelectorAll('dt')) {
         final dd = dt.nextElementSibling;
         if (dd?.localName != 'dd') continue;
-        final key = _text(dt), value = _text(dd);
+        final key = _text(dt);
+        if (key.contains('流量') &&
+            dd!.classes.contains('airport-entry-traffic')) {
+          dd.querySelector('.airport-entry-traffic-note')?.remove();
+        }
+        final value = _text(dd);
         if (key.isNotEmpty && value.isNotEmpty) facts[key] = value;
       }
     }
@@ -855,7 +958,21 @@ class PublicSiteParser {
         }
       }
     }
-    double? price;
+    double? price, monthlyPrice, telegramMembers;
+    final members = _text(
+      card.querySelector(
+        '.airport-entry-telegram, .airport-entry-telegram-mobile',
+      ),
+    );
+    if (members.isNotEmpty) {
+      facts['TG 人数'] = members;
+      telegramMembers = _number(members);
+    }
+    final cycle = _text(card.querySelector('.airport-entry-cycle'));
+    final monthlyOnly =
+        _text(card.querySelector('.airport-product-price .sr-only'))
+            .contains('折算月价') ||
+        _text(card.querySelector('.airport-product-period')).contains('月起');
     double? memory;
     double? traffic;
     final priceNode = card.querySelector('.vps-reference-price');
@@ -877,7 +994,7 @@ class PublicSiteParser {
         _text(payment),
         _text(suffix),
       ].where((s) => s.isNotEmpty).join(' ');
-      if (value.isNotEmpty) facts['付款金额'] = value;
+      if (value.isNotEmpty) facts[monthlyOnly ? '折算月价' : '付款金额'] = value;
       if (!payment.classes.contains('airport-entry-unavailable')) {
         final amount = _text(
           payment.querySelector('.airport-product-amount') ?? payment,
@@ -885,16 +1002,25 @@ class PublicSiteParser {
         if (amount.contains('¥') ||
             amount.contains('￥') ||
             amount.contains('CNY')) {
-          price = _number(amount);
+          if (monthlyOnly) {
+            if (cycle != '按量') monthlyPrice = _number(amount);
+          } else {
+            price = _number(amount);
+          }
         }
       }
     }
     final quote = _text(card.querySelector('.vps-card-price'));
     if (quote.isNotEmpty) facts['官方报价'] = quote;
     final pricePeriod = _text(card.querySelector('.airport-product-period'));
-    final period = pricePeriod.isNotEmpty
-        ? pricePeriod
-        : _text(card.querySelector('.airport-entry-cycle'));
+    final period = cycle.isNotEmpty ? cycle : pricePeriod;
+    final equivalent = _text(card.querySelector('.airport-entry-monthly'));
+    if (equivalent.isNotEmpty && cycle != '按量' && equivalent.contains('¥')) {
+      facts['折算月价'] = equivalent;
+      monthlyPrice = _number(equivalent);
+    } else if (period == '月付' || period == '/ 月') {
+      monthlyPrice ??= price;
+    }
     if (period.isNotEmpty) facet('付款周期', [period]);
     final monthly = _text(card.querySelector('.vps-monthly'));
     final quotedPeriod = _text(card.querySelector('.vps-price-period'))
@@ -904,7 +1030,7 @@ class PublicSiteParser {
         '月' => '按月付款',
         '年' => '按年付款',
         '季' => '按季付款',
-        '半年' => '按半年付款',
+        '半年' || '6 个月' => '按半年付款',
         _ =>
           quotedPeriod.isNotEmpty
               ? '按$quotedPeriod付款'
@@ -921,6 +1047,76 @@ class PublicSiteParser {
       facet('地区', title.split(' · ').skip(1));
       facet('网络', card.querySelectorAll('.vps-network-badge').map(_text));
       memory = _sizeGb(facts['内存']);
+      final stock = _text(card.querySelector('.vps-availability'));
+      facet('库存', [stock]);
+      if (stock.isNotEmpty && !badges.contains(stock)) badges.insert(0, stock);
+      const ipTypes = {
+        'native': '原生 IP',
+        'residential': '住宅 IP',
+        'dual-isp': '双 ISP',
+        'ipv6-only': '仅 IPv6',
+        'public-ipv4': '含公网 IPv4',
+        'commercial': '商宽',
+      };
+      facet(
+        'IP 类型',
+        (card.attributes['data-vps-ip-types'] ?? '')
+            .split(',')
+            .map((v) => ipTypes[v.trim()])
+            .whereType<String>(),
+      );
+      String spec(String key, [String tag = 'dd']) =>
+          _text(card.querySelector('[data-vps-spec="$key"] $tag'));
+      void minimum(String key, double? amount, String unit, List<int> steps) {
+        if (amount != null) {
+          facet(key, [
+            for (final n in steps)
+              if (amount >= n) '≥ $n $unit',
+          ]);
+        }
+      }
+
+      final cpu = spec('cpu');
+      if (RegExp(
+        r'^\d+(?:\.\d+)?\s*(?:v?CPU|核)',
+        caseSensitive: false,
+      ).hasMatch(cpu)) {
+        minimum('CPU', _number(cpu), '核', [1, 2, 4, 8, 16, 32]);
+      }
+      final disk = spec('storage', 'dt');
+      if (RegExp('HDD|SSD|NVMe', caseSensitive: false).hasMatch(disk)) {
+        facet('硬盘类型', [disk]);
+      }
+      minimum('硬盘容量', _sizeGb(spec('storage')), 'GB', [
+        10,
+        20,
+        40,
+        80,
+        160,
+        320,
+        640,
+        1024,
+      ]);
+      final quota = spec('traffic');
+      const quotas = [100, 500, 1000, 2000, 5000, 10000];
+      if (quota == '不限') {
+        facet('流量额度', ['不限流量', for (final n in quotas) '≥ $n GB']);
+      } else {
+        minimum('流量额度', _sizeGb(quota), 'GB', quotas);
+      }
+      final speed = spec('bandwidth');
+      final match = RegExp(
+        r'^(\d+(?:\.\d+)?)\s*([MG])bps\b',
+        caseSensitive: false,
+      ).firstMatch(speed);
+      if (match != null) {
+        minimum(
+          '端口带宽',
+          double.parse(match[1]!) * (match[2]!.toUpperCase() == 'G' ? 1000 : 1),
+          'Mbps',
+          [1, 10, 50, 100, 200, 500, 1000, 2000, 10000],
+        );
+      }
     }
     final trafficLabel = facts.keys.where((k) => k.contains('月流量')).firstOrNull;
     if (trafficLabel != null) traffic = _sizeGb(facts[trafficLabel]);
@@ -948,6 +1144,8 @@ class PublicSiteParser {
       facets: facets,
       actions: _links(card).where((l) => l.url != url).toList(),
       price: price,
+      monthlyPrice: monthlyPrice,
+      telegramMembers: telegramMembers,
       memory: memory,
       traffic: traffic,
       stars: _number(facts['总 Star'] ?? facts['Star'] ?? ''),

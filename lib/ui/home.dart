@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -22,6 +23,7 @@ import 'theme.dart';
 import 'app_download_button.dart';
 import 'mac_window.dart';
 import 'site_page.dart';
+import 'local_search.dart';
 import 'sidebar.dart';
 import 'compact_navigation.dart';
 import 'navigation_icon.dart';
@@ -172,6 +174,7 @@ class _HomePageState extends State<HomePage> {
       ? widget.controller.catalogPlatform
       : '全部';
   CatalogSort sort = CatalogSort.comprehensive;
+  ProjectOrder projectOrder = ProjectOrder.earliest;
   CatalogStarPeriod starPeriod = CatalogStarPeriod.week;
   CatalogStarMetric starMetric = CatalogStarMetric.count;
   late bool _sidebarExpanded;
@@ -213,6 +216,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_searchShortcut);
     _sourceRevision = widget.controller.sources.revision;
     widget.controller.addListener(_contentChanged);
     _sidebarExpanded =
@@ -371,6 +375,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_searchShortcut);
     widget.controller.removeListener(_contentChanged);
     widget.libraryRequests?.removeListener(_showDownloads);
     widget.proxyDashboard?.open?.removeListener(_showProxy);
@@ -624,7 +629,7 @@ class _HomePageState extends State<HomePage> {
                   PageHeader(
                     title: '发现',
                     titleStyle: Theme.of(context).textTheme.headlineMedium,
-                    actions: [_libraryAction()],
+                    actions: [..._discoverActions(), _libraryAction()],
                   ),
                   _discoverTabs(selected),
                 ],
@@ -800,6 +805,61 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  bool _searchShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        (event.logicalKey != LogicalKeyboardKey.keyK &&
+            event.logicalKey != LogicalKeyboardKey.slash) ||
+        _proxyActive ||
+        !mounted ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed || keyboard.isShiftPressed) return false;
+    final modified = keyboard.isMetaPressed || keyboard.isControlPressed;
+    if (event.logicalKey == LogicalKeyboardKey.slash) {
+      // Leave ordinary slash input to the focused editor.
+      final focus = FocusManager.instance.primaryFocus;
+      if (modified ||
+          focus?.context?.findAncestorStateOfType<EditableTextState>() !=
+              null) {
+        return false;
+      }
+    } else if (!modified) {
+      return false;
+    }
+    _searchAll();
+    return true;
+  }
+
+  void _searchAll() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LocalSearchPage(
+          controller: widget.controller,
+          downloads: widget.downloads,
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _discoverActions() => [
+    TextButton(
+      onPressed: () => openPublicPage(
+        context,
+        '${SiteRoutes.origin}/wiki',
+        widget.controller,
+        widget.downloads,
+      ),
+      child: const Text('百科'),
+    ),
+    IconButton(
+      tooltip: '跨栏目搜索',
+      onPressed: _searchAll,
+      icon: const Icon(Icons.manage_search_rounded),
+    ),
+  ];
 
   Widget _libraryAction() => IconButton(
     tooltip: '应用库',
@@ -1051,6 +1111,7 @@ class _HomePageState extends State<HomePage> {
                   title: title,
                   titleStyle: Theme.of(context).textTheme.headlineMedium,
                   actions: [
+                    ..._discoverActions(),
                     if (!desktop && _hasProxy) _libraryAction(),
                     RefreshIconButton(
                       tooltip: '刷新目录',
@@ -1127,6 +1188,13 @@ class _HomePageState extends State<HomePage> {
                       child: const Text('重试'),
                     ),
                   ],
+                ),
+              if (sort == CatalogSort.projectStart &&
+                  filtered.isNotEmpty &&
+                  filtered.every((a) => a.projectStart == null))
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('当前目录暂未提供项目日期，仅按已查看的详情排序。'),
                 ),
               if (sort == CatalogSort.updated) _dateLoading(),
             ],
@@ -1267,6 +1335,8 @@ class _HomePageState extends State<HomePage> {
                     .toSet() ??
                 <String>{},
       sort: unsorted ? CatalogSort.comprehensive : sort,
+      knownStarts: widget.controller.knownStarts,
+      projectOrder: projectOrder,
       starPeriod: starPeriod,
       starMetric: starMetric,
       updateDates: controller.updateDates,
@@ -1359,6 +1429,8 @@ class _HomePageState extends State<HomePage> {
   List<double>? _sortButtonFillWidths(double rowWidth, double reserved) {
     final contents = [
       CompactCatalogMenu.widthOf(context, sort.label),
+      if (sort == CatalogSort.projectStart)
+        CompactCatalogMenu.widthOf(context, projectOrder.label),
       if (sort == CatalogSort.stars) ...[
         CompactCatalogMenu.widthOf(context, starPeriod.label),
         CompactCatalogMenu.widthOf(context, starMetric.label),
@@ -1392,6 +1464,8 @@ class _HomePageState extends State<HomePage> {
       sort: sort,
       starPeriod: starPeriod,
       starMetric: starMetric,
+      projectOrder: projectOrder,
+      onOrderChanged: (value) => _changeFilters(() => projectOrder = value),
       onSortChanged: (value) => _changeFilters(() => sort = value),
       onPeriodChanged: (value) => _changeFilters(() => starPeriod = value),
       onMetricChanged: (value) => _changeFilters(() => starMetric = value),
@@ -1485,6 +1559,14 @@ class _HomePageState extends State<HomePage> {
       sort != CatalogSort.comprehensive || app.ratingChange7Days != null;
 
   Widget _sortMetadata(CatalogApp app) {
+    if (sort == CatalogSort.projectStart) {
+      final date = app.projectStart ?? widget.controller.knownStarts[app.key];
+      return UpdateDateMetric(
+        label: '起始时间',
+        value: date ?? '未知',
+        hasDate: date != null,
+      );
+    }
     if (sort == CatalogSort.stars) {
       return OpenSourceGrowthMetrics(app: app, period: starPeriod);
     }

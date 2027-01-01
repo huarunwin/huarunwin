@@ -12,6 +12,7 @@ enum FavoriteKind {
   airport('机场'),
   vps('VPS'),
   person('人物'),
+  wiki('百科'),
   article('文章'),
   core('内核'),
   protocol('协议');
@@ -59,6 +60,7 @@ class Favorite {
       ['jichang', _] => FavoriteKind.airport,
       ['vps', _, _] => FavoriteKind.vps,
       ['people', _] => FavoriteKind.person,
+      ['wiki', _] || ['wiki', 'history', _] => FavoriteKind.wiki,
       ['articles', _] => FavoriteKind.article,
       ['cores', _] => FavoriteKind.core,
       ['protocols', _] => FavoriteKind.protocol,

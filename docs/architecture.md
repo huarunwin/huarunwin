@@ -42,6 +42,7 @@ Android 在 `HomePage` 初始化时读取本机偏好 `navigationMode`。仅 And
 | `lib/data/catalog_filters.dart`、`lib/ui/catalog_controls.dart` | 应用目录的组合筛选、稳定排序及桌面／手机筛选控件 |
 | `lib/data/site_models.dart`、`lib/data/site_parser.dart` | 其他公开栏目的数据模型、语义内容、分页与链接解析 |
 | `lib/data/repository.dart` | HTML 请求、后台解析、缓存和回退 |
+| `lib/ui/local_search.dart` | 跨栏目搜索、结果分组与原生跳转 |
 | `lib/services/app_controller.dart` | 目录状态、主题及显示偏好 |
 | `lib/data/app_changelog.dart`、`lib/services/app_updates.dart`、`lib/ui/app_updates.dart`、`lib/ui/app_update_dialog.dart` | Hub 版本日志读取与校验、正式／测试渠道更新检查、安装包元数据校验、按渠道和版本持久化忽略记录、居中更新浮层 |
 | `lib/services/self_update.dart`、`lib/ui/app_update_installation.dart` | 从已发布版本解析本平台安装包、应用内更新下载页、系统安装衔接和退出确认，独立于第三方安装流程 |
@@ -73,6 +74,12 @@ Android 在 `HomePage` 初始化时读取本机偏好 `navigationMode`。仅 And
 | `android/app/src/main/kotlin/win/huarun/huarunwin/ApkInstaller.kt` | 私有 APK 验证、安装来源权限、系统安装结果与应用打开 |
 | `test/fixtures/` | 真实网页整理的 HTML 样本 |
 | `tool/check_installer.py` | 使用本地生成安装包的原生验证 |
+
+**2027-01-01 公开目录适配**
+
+- 应用和资源卡片的 `data-project-start-v1` 只接受有效的 YYYY-MM-DD，详情从介绍区独立的起始时间段落读取 `time[datetime]` 和 HTTPS 依据。缺失日期在同组中后置，同日沿用源顺序，归档、下架和暂停分发项目置底。旧目录可使用已查看详情的会话日期，显式切换来源清空，不触发批量请求。平台筛选保留 tvOS 键，内核按各自公开分类页匹配。
+- 百科从 `section[data-wiki-category]` 读取卡片及 `.wiki-static-link`，按完整站内地址去重，保留纪事锚点。正文标题与副标题分开。跨栏目搜索逐页在后台解析当前来源已有的缓存，跳过内存已持有的页面及损坏记录。关闭搜索或切换来源停止旧读取，不持久化搜索词，不新增远程索引。
+- 机场按 `/jichang/order/price` 和 `/jichang/order/telegram` 读取不同目录，同类翻页链接规范为静态路径。实付、月均和人数各自取值，不拼接不同目录中的套餐。VPS 单一报价仅在金额、币种和周期一致时从购买栏提取参考价。筛选区分 GB 容量、Mbps 端口带宽和付款周期，不用未知值代替零。
 
 2027-01-01 起，`AppController` 持有独立的 `Favorites`，设置计数、详情星标和[我的收藏](features.md#我的收藏)监听同一份状态。宿主偏好 `contentFavorites.v1` 保存逐条编码的收藏时间、公开目录应用快照或站内条目类型、标题、地址和摘要。写入成功后更新列表，恢复时跳过损坏记录。应用沿用 `CatalogApp.key`（类型和 slug），优先使用当前目录信息，缺失时使用收藏快照。站内条目按主站路径去重，厂商分页归入对应厂商链接。切换内容来源、清理 HTML 缓存或移除下载不删除收藏。列表使用本地图标，不逐条请求详情或图片。
 

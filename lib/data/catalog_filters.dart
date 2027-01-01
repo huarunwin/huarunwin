@@ -3,10 +3,19 @@ import 'models.dart';
 enum CatalogSort {
   comprehensive('综合'),
   updated('最近更新'),
+  projectStart('项目时间'),
   stars('开源热度'),
   ratings('评分数');
 
   const CatalogSort(this.label);
+  final String label;
+}
+
+enum ProjectOrder {
+  earliest('最早优先'),
+  latest('最新优先');
+
+  const ProjectOrder(this.label);
   final String label;
 }
 
@@ -34,6 +43,8 @@ enum CatalogStarMetric {
 }
 
 const catalogCorePaths = {
+  'Concord': 'concord',
+  'Shoes': 'shoes',
   'Mihomo': 'mihomo',
   'sing-box': 'sing-box',
   '自研': 'unknown',
@@ -51,6 +62,7 @@ const catalogPlatforms = [
   'Windows',
   'Android',
   'iOS',
+  'tvOS',
   'Linux',
   'HarmonyOS',
   'Steam Deck',
@@ -84,6 +96,8 @@ List<CatalogApp> filterCatalog(
   CatalogSort sort = CatalogSort.comprehensive,
   CatalogStarPeriod starPeriod = CatalogStarPeriod.week,
   CatalogStarMetric starMetric = CatalogStarMetric.count,
+  ProjectOrder projectOrder = ProjectOrder.earliest,
+  Map<String, String> knownStarts = const {},
   Map<String, DateTime?> updateDates = const {},
 }) {
   final words = query.trim().toLowerCase().split(RegExp(r'\s+'));
@@ -119,12 +133,24 @@ List<CatalogApp> filterCatalog(
         (sort != CatalogSort.ratings ||
             (app.ratingCount != null && app.ratingCount! >= 0));
   }).toList();
+  final starts = {
+    if (sort == CatalogSort.projectStart)
+      for (final (_, app) in matches)
+        app.key: catalogDate(app.projectStart ?? knownStarts[app.key]),
+  };
   matches.sort((left, right) {
     final a = left.$2, b = right.$2;
-    final withdrawn = (a.unavailable ? 1 : 0) - (b.unavailable ? 1 : 0);
+    final withdrawn =
+        (a.unavailable || a.archived ? 1 : 0) -
+        (b.unavailable || b.archived ? 1 : 0);
     if (withdrawn != 0) return withdrawn;
     final order = switch (sort) {
       CatalogSort.comprehensive => a.type.index.compareTo(b.type.index),
+      CatalogSort.projectStart => _compareDates(
+        starts[a.key],
+        starts[b.key],
+        earliest: projectOrder == ProjectOrder.earliest,
+      ),
       CatalogSort.updated => _compareDates(
         updateDates[a.key],
         updateDates[b.key],
@@ -142,8 +168,11 @@ List<CatalogApp> filterCatalog(
   return matches.map((entry) => entry.$2).toList();
 }
 
-int _compareDates(DateTime? a, DateTime? b) => a == null
+int _compareDates(DateTime? a, DateTime? b, {bool earliest = false}) =>
+    a == null
     ? (b == null ? 0 : 1)
     : b == null
     ? -1
+    : earliest
+    ? a.compareTo(b)
     : b.compareTo(a);

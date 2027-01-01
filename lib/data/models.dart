@@ -84,6 +84,8 @@ class CatalogApp {
     this.badges = const [],
     this.versionSummary = '',
     this.catalogUpdatedAt,
+    this.projectStart,
+    this.archived = false,
     this.description = '',
     this.icon,
     this.platforms = const [],
@@ -108,7 +110,8 @@ class CatalogApp {
   final ApplicationType type;
   final String alias, versionSummary;
   // Empty means explicitly undated. Missing (older HTML) still needs detail.
-  final String? catalogUpdatedAt;
+  final String? catalogUpdatedAt, projectStart;
+  final bool archived;
   final List<String> environments, badges;
   bool get isClient => type == ApplicationType.client;
   bool get isSelf => type.hasAppPage && id == 'huarunwin';
@@ -167,6 +170,8 @@ class CatalogApp {
     'environments': environments,
     'badges': badges,
     'versionSummary': versionSummary,
+    if (projectStart != null) 'projectStart': projectStart,
+    if (archived) 'archived': true,
     if (catalogUpdatedAt != null) 'catalogUpdatedAt': catalogUpdatedAt,
     'name': name,
     'url': url,
@@ -199,6 +204,8 @@ class CatalogApp {
     environments: List<String>.from(json['environments'] as List? ?? []),
     badges: List<String>.from(json['badges'] as List? ?? []),
     versionSummary: json['versionSummary'] as String? ?? '',
+    projectStart: json['projectStart'] as String?,
+    archived: json['archived'] == true,
     catalogUpdatedAt: json['catalogUpdatedAt'] as String?,
     name: json['name'] as String,
     url: json['url'] as String,
@@ -307,6 +314,13 @@ class AppCommunityLink {
   final String label, url;
 }
 
+typedef RelatedEntry = ({
+  String name,
+  String url,
+  String? image,
+  String subtitle,
+});
+
 class AppDetails {
   const AppDetails({
     required this.app,
@@ -321,6 +335,10 @@ class AppDetails {
     this.downloads = const [],
     this.facts = const {},
     this.notices = const [],
+    this.projectStart,
+    this.startEvidence,
+    this.people = const [],
+    this.relatedApps = const [],
     this.officialUrl,
     this.releaseUrl,
     this.platformVersions = const {},
@@ -333,6 +351,9 @@ class AppDetails {
   final String? version, updatedAt, officialUrl, releaseUrl;
   final String description, changelog;
   final List<String> screenshots, notices;
+  final String? projectStart;
+  final ({String label, String url, String note})? startEvidence;
+  final List<RelatedEntry> people, relatedApps;
   final List<DownloadLink> downloads;
   final Map<String, String> facts;
   final Map<String, String> platformVersions;

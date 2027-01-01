@@ -30,6 +30,7 @@ import 'site_reader.dart';
 import 'vps_catalog.dart';
 
 IconData siteIcon(String path) => switch (path.split('/').elementAtOrNull(1)) {
+  'wiki' => Icons.auto_stories_outlined,
   'vps' => Icons.cloud_outlined,
   'jichang' => Icons.flight_rounded,
   'feed' => Icons.rss_feed_rounded,
@@ -45,6 +46,34 @@ IconData siteIcon(String path) => switch (path.split('/').elementAtOrNull(1)) {
   'devices' => Icons.sports_esports_outlined,
   _ => Icons.info_outline_rounded,
 };
+
+Future<void> openPublicPage(
+  BuildContext context,
+  String url,
+  AppController controller,
+  DownloadManager downloads, {
+  CatalogApp? fallback,
+}) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !SiteRoutes.isNative(uri)) return;
+  final type = ApplicationType.fromUrl(uri);
+  final id = uri.pathSegments.lastOrNull;
+  final app = type == null || id == null
+      ? null
+      : controller.snapshot?.apps
+                .where((a) => a.id == id && a.type.route == type.route)
+                .firstOrNull ??
+            fallback ??
+            CatalogApp(id: id, type: type, name: id, url: url);
+  await Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => app == null
+          ? SitePage(url: url, controller: controller, downloads: downloads)
+          : DetailPage(app: app, controller: controller, downloads: downloads),
+    ),
+  );
+}
 
 class SitePage extends StatefulWidget {
   const SitePage({
@@ -90,7 +119,7 @@ class SitePageState extends State<SitePage> {
   bool _sourcePending = false;
   SiteDocument? get document => snapshot?.document;
   String? catalogUrl;
-  String? _pendingVpsDirectory;
+  String? _pendingDirectory;
   // A redirect or refresh updates the document without resetting its controls.
   // Only an explicit directory change creates a new catalog state.
   Object catalogIdentity = Object();
@@ -123,8 +152,8 @@ class SitePageState extends State<SitePage> {
     _sourceRevision = widget.controller.sources.revision;
     generation++;
     setState(() {
-      if (_pendingVpsDirectory case final url?) _selectDirectory(url);
-      _pendingVpsDirectory = null;
+      if (_pendingDirectory case final url?) _selectDirectory(url);
+      _pendingDirectory = null;
       snapshot = null;
       items = [];
       next = '';
@@ -169,36 +198,43 @@ class SitePageState extends State<SitePage> {
   Future<void> _load({
     bool refresh = false,
     bool retrySources = true,
-    String? vpsDirectory,
+    String? directoryUrl,
   }) async {
     if (refresh && loading) return;
-    if (vpsDirectory != null && vpsDirectory == _pendingVpsDirectory) return;
+    if (directoryUrl != null && directoryUrl == _pendingDirectory) return;
     if (refresh && retrySources) widget.controller.sources.retryPrimary();
     final token = ++generation;
     setState(() {
-      _pendingVpsDirectory = vpsDirectory;
-      if (vpsDirectory != null) loadMessage = null;
+      _pendingDirectory = directoryUrl;
+      if (directoryUrl != null) loadMessage = null;
       loading = true;
       error = null;
       collecting = false;
     });
     try {
       final repository = widget.controller.repository;
-      final cached = vpsDirectory == null
+      final cached = directoryUrl == null
           ? null
-          : repository.cachedPage(vpsDirectory);
+          : repository.cachedPage(directoryUrl);
       final value =
           cached ??
-          await repository.page(vpsDirectory ?? pageUrl, refresh: refresh);
+          await repository.page(directoryUrl ?? pageUrl, refresh: refresh);
       if (!mounted || token != generation) return;
+      if (directoryUrl != null &&
+          (!value.document.directory ||
+              SiteRoutes.airportDirectory(Uri.parse(directoryUrl)) &&
+                  Uri.parse(value.document.url).path !=
+                      Uri.parse(directoryUrl).path)) {
+        throw const FormatException('目录地址不匹配');
+      }
       setState(() {
-        if (vpsDirectory != null) _selectDirectory(vpsDirectory);
+        if (directoryUrl != null) _selectDirectory(directoryUrl);
         _applySnapshot(value);
       });
     } catch (e) {
       if (!mounted || token != generation) return;
       setState(() {
-        if (vpsDirectory == null) {
+        if (directoryUrl == null) {
           error = e.toString();
         } else {
           loadMessage = '未能切换目录，请重新选择。';
@@ -207,7 +243,7 @@ class SitePageState extends State<SitePage> {
     } finally {
       if (mounted && token == generation) {
         setState(() {
-          _pendingVpsDirectory = null;
+          _pendingDirectory = null;
           loading = false;
         });
       }
@@ -215,7 +251,9 @@ class SitePageState extends State<SitePage> {
   }
 
   void _selectDirectory(String url) {
-    catalogIdentity = Object();
+    if (!SiteRoutes.airportDirectory(Uri.parse(url))) {
+      catalogIdentity = Object();
+    }
     catalogUrl = url;
     query = '';
     search.clear();
@@ -324,14 +362,16 @@ class SitePageState extends State<SitePage> {
         document?.directory == true && SiteRoutes.isNative(uri);
     final samePage = uri.removeFragment() == here.removeFragment();
     if (nativeDirectory &&
-        sameVpsDirectory &&
+        (sameVpsDirectory ||
+            SiteRoutes.airportDirectory(here) &&
+                SiteRoutes.airportDirectory(uri)) &&
         (!samePage || uri.fragment.isEmpty)) {
       if (!samePage) {
-        await _load(vpsDirectory: url);
-      } else if (_pendingVpsDirectory != null) {
+        await _load(directoryUrl: url);
+      } else if (_pendingDirectory != null) {
         setState(() {
           generation++;
-          _pendingVpsDirectory = null;
+          _pendingDirectory = null;
           loading = false;
         });
       }
@@ -364,36 +404,7 @@ class SitePageState extends State<SitePage> {
       return;
     }
     if (SiteRoutes.isNative(uri)) {
-      final type = ApplicationType.fromUrl(uri);
-      if (type != null) {
-        final id = uri.pathSegments.last;
-        final app =
-            widget.controller.snapshot?.apps
-                .where((a) => a.id == id && a.type.route == type.route)
-                .firstOrNull ??
-            CatalogApp(id: id, type: type, name: id, url: url);
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => DetailPage(
-              app: app,
-              controller: widget.controller,
-              downloads: widget.downloads,
-            ),
-          ),
-        );
-      } else {
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => SitePage(
-              url: url,
-              controller: widget.controller,
-              downloads: widget.downloads,
-            ),
-          ),
-        );
-      }
+      await openPublicPage(context, url, widget.controller, widget.downloads);
       return;
     }
     final kind = const [
@@ -767,13 +778,7 @@ class SitePageState extends State<SitePage> {
                 'vps',
                 'jichang',
               }.contains(Uri.parse(doc.url).pathSegments.firstOrNull)
-        : SiteRoutes.vpsDirectory(uri) ||
-              switch (uri.pathSegments) {
-                ['jichang'] => true,
-                ['jichang', 'page', final page] =>
-                  (int.tryParse(page) ?? 0) > 0,
-                _ => false,
-              };
+        : SiteRoutes.vpsDirectory(uri) || SiteRoutes.airportDirectory(uri);
     if (serviceDirectory) {
       final isVps = uri.pathSegments.firstOrNull == 'vps';
       final catalog = isVps ? VpsCatalog.new : AirportCatalog.new;
@@ -812,7 +817,7 @@ class SitePageState extends State<SitePage> {
         actions: _pageActions(doc, showMenu: !widget.embedded),
         footer: doc == null ? const SizedBox.shrink() : _footer(),
         hasSnapshot: doc != null,
-        switchingDirectory: _pendingVpsDirectory != null,
+        switchingDirectory: _pendingDirectory != null,
         message: [
           if (doc != null && error != null) '刷新失败，保留当前内容。',
           ?snapshot?.warning,

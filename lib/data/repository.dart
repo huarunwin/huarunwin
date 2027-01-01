@@ -105,6 +105,80 @@ class CatalogRepository {
   final Map<String, SiteSnapshot> _siteSnapshots = {};
   final Set<String> _failedDetailRefreshes = {};
 
+  static Iterable<SiteItem> _searchItems(SiteDocument doc) sync* {
+    yield* doc.items;
+    for (final link in doc.providers) {
+      if (Uri.parse(link.url).pathSegments.length == 2) {
+        yield SiteItem(title: link.label, url: link.url, subtitle: 'VPS 厂商');
+      }
+    }
+    if (!doc.directory && (doc.reading != null || doc.service != null)) {
+      yield SiteItem(
+        title: doc.service?.title ?? doc.reading?.title ?? doc.title,
+        url: doc.url,
+        summary: doc.description,
+      );
+    }
+  }
+
+  static Future<List<SiteItem>> _readSearchPage(
+    (String, Set<String>) input,
+  ) async {
+    final cached = await _read(File(input.$1));
+    final url = cached?.$3;
+    final uri = Uri.tryParse(url ?? '');
+    if (cached == null ||
+        url == null ||
+        uri == null ||
+        input.$2.contains(url) ||
+        !SiteRoutes.isNative(uri)) {
+      return const [];
+    }
+    try {
+      return _searchItems(_parsePage((cached.$1, url))).toList();
+    } catch (_) {
+      // A stale or incompatible cached document must not hide other results.
+      return const [];
+    }
+  }
+
+  // Only read existing pages, one at a time. The search view can cancel
+  // between documents without queuing parses for the rest of the cache.
+  Stream<List<SiteItem>> localPages() async* {
+    final origin = sources.active;
+    final revision = sources.revision;
+    bool current() =>
+        !_disposed && sources.active == origin && sources.revision == revision;
+    final live = _siteSnapshots.entries
+        .where((e) => e.key.startsWith('${origin.name}|'))
+        .map((e) => e.value.document)
+        .toList()
+        .reversed;
+    final seen = live.map((d) => d.url).toSet();
+    yield live.expand(_searchItems).toList();
+    final pages = _cacheFile(origin, ['pages', 'document.html-cache']).parent;
+    if (!await pages.exists()) return;
+    try {
+      await for (final file in pages.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (!current()) return;
+        if (file is! File ||
+            path.basename(file.path) != 'document.html-cache' ||
+            path.basename(file.parent.path).startsWith('.content-')) {
+          continue;
+        }
+        final items = await compute(_readSearchPage, (file.path, seen));
+        if (!current()) return;
+        if (items.isNotEmpty) yield items;
+      }
+    } on FileSystemException {
+      // The system may evict cached pages while a search is open.
+      return;
+    }
+  }
+
   // Reuse parsed HTML during this session; disk remains the persistent cache.
   SiteSnapshot? cachedPage(String url) {
     final uri = Uri.tryParse(url);
@@ -548,7 +622,7 @@ class CatalogRepository {
     _checkRevision(revision);
   }
 
-  Future<(String, DateTime, String?)?> _read(File file) async {
+  static Future<(String, DateTime, String?)?> _read(File file) async {
     try {
       if (!await file.exists() || await file.length() > maxPageBytes * 2) {
         return null;

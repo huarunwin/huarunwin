@@ -55,6 +55,7 @@ class AppController extends ChangeNotifier {
     snapshot = null;
     loading = false;
     error = null;
+    knownStarts.clear();
     updateDates.clear();
     updateDateFailures.clear();
     coreCatalogs.clear();
@@ -82,6 +83,17 @@ class AppController extends ChangeNotifier {
   final Map<CatalogDevice, Future<void>> _deviceRequests = {};
   final Set<CatalogDevice> loadingDevices = {};
   final Map<CatalogDevice, String> deviceErrors = {};
+  final Map<String, String> knownStarts = {};
+  void rememberStart(CatalogApp app, String? date) {
+    if (_disposed || knownStarts[app.key] == date) return;
+    if (date == null) {
+      knownStarts.remove(app.key);
+    } else {
+      knownStarts[app.key] = date;
+    }
+    notifyListeners();
+  }
+
   final Map<String, DateTime?> updateDates = {};
   final Set<String> updateDateFailures = {};
   bool loadingDates = false;

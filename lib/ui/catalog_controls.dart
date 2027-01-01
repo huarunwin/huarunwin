@@ -52,12 +52,14 @@ class CatalogSearchField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.hintText,
+    this.autofocus = false,
     required this.compact,
     required this.onChanged,
   });
 
   final TextEditingController controller;
   final String hintText;
+  final bool autofocus;
   final bool compact;
   final ValueChanged<String> onChanged;
 
@@ -67,6 +69,7 @@ class CatalogSearchField extends StatelessWidget {
     shape: surfaceShape(1000),
     clipBehavior: Clip.antiAlias,
     child: TextField(
+      autofocus: autofocus,
       controller: controller,
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
@@ -279,6 +282,12 @@ class CatalogViewSwitch extends StatelessWidget {
   }
 }
 
+String _platformLabel(String value) => switch (value) {
+  'macOS' => 'Mac',
+  'tvOS' => 'Apple TV',
+  _ => value,
+};
+
 class CompactCatalogFilters extends StatelessWidget {
   const CompactCatalogFilters({
     super.key,
@@ -304,11 +313,7 @@ class CompactCatalogFilters extends StatelessWidget {
   Widget build(BuildContext context) {
     final clientFilters =
         showClientFilters && (type == null || type == ApplicationType.client);
-    final platformLabel = platform == '全部'
-        ? '平台'
-        : platform == 'macOS'
-        ? 'Mac'
-        : platform;
+    final platformLabel = platform == '全部' ? '平台' : _platformLabel(platform);
     final coreLabel = usesMobileDesign(context) && core != '全部' ? core : '内核';
     final sourceLabel = usesMobileDesign(context) && source != '全部'
         ? source
@@ -336,7 +341,7 @@ class CompactCatalogFilters extends StatelessWidget {
           selected: platform,
           values: platforms,
           active: platform != '全部',
-          labelFor: (value) => value == 'macOS' ? 'Mac' : value,
+          labelFor: _platformLabel,
           optionKey: (value) => ValueKey('platform-option-$value'),
           onChanged: onPlatformChanged,
         ),
@@ -735,6 +740,8 @@ class CatalogSortControls extends StatelessWidget {
   const CatalogSortControls({
     super.key,
     required this.sort,
+    required this.projectOrder,
+    required this.onOrderChanged,
     required this.starPeriod,
     required this.starMetric,
     required this.onSortChanged,
@@ -745,6 +752,8 @@ class CatalogSortControls extends StatelessWidget {
   });
 
   final CatalogSort sort;
+  final ProjectOrder projectOrder;
+  final ValueChanged<ProjectOrder> onOrderChanged;
   final CatalogStarPeriod starPeriod;
   final CatalogStarMetric starMetric;
   final ValueChanged<CatalogSort> onSortChanged;
@@ -763,6 +772,9 @@ class CatalogSortControls extends StatelessWidget {
       return CatalogSortTabs.compactWidthOf(context);
     }
     var width = widthOf(0, sort.label);
+    if (sort == CatalogSort.projectStart) {
+      width += widthOf(1, projectOrder.label) + 6;
+    }
     if (sort == CatalogSort.stars) {
       width += widthOf(1, starPeriod.label) + widthOf(2, starMetric.label) + 12;
     }
@@ -850,6 +862,25 @@ class CatalogSortControls extends StatelessWidget {
                     )
                   else
                     CatalogSortTabs(selected: sort, onChanged: onSortChanged),
+                  if (sort == CatalogSort.projectStart)
+                    SizedBox(
+                      width:
+                          buttonWidths?[1] ??
+                          CompactCatalogMenu.widthOf(
+                            context,
+                            projectOrder.label,
+                          ),
+                      child: CompactCatalogMenu<ProjectOrder>(
+                        label: projectOrder.label,
+                        title: '项目起始时间',
+                        selected: projectOrder,
+                        values: ProjectOrder.values,
+                        labelFor: (value) => value.label,
+                        optionKey: (value) =>
+                            ValueKey('project-order-${value.name}'),
+                        onChanged: onOrderChanged,
+                      ),
+                    ),
                   if (sort == CatalogSort.stars) ...[
                     SizedBox(
                       width:
@@ -888,6 +919,16 @@ class CatalogSortControls extends StatelessWidget {
           optionKey: (value) => ValueKey('sort-${value.name}'),
           onSelected: onSortChanged,
         ),
+        if (sort == CatalogSort.projectStart)
+          CatalogMenu<ProjectOrder>(
+            label: projectOrder.label,
+            tooltip: '项目起始时间',
+            selected: projectOrder,
+            values: ProjectOrder.values,
+            labelFor: (value) => value.label,
+            optionKey: (value) => ValueKey('project-order-${value.name}'),
+            onSelected: onOrderChanged,
+          ),
         if (sort == CatalogSort.stars) ...[period, metric],
       ],
     );
@@ -1066,17 +1107,13 @@ class CatalogFilterControls extends StatelessWidget {
 
   Widget _platformMenu({bool compact = false}) => CatalogMenu<String>(
     key: const ValueKey('catalog-platform-menu'),
-    label: platform == '全部'
-        ? '平台'
-        : platform == 'macOS'
-        ? 'Mac'
-        : platform,
-    tooltip: '平台与设备：${platform == 'macOS' ? 'Mac' : platform}',
+    label: platform == '全部' ? '平台' : _platformLabel(platform),
+    tooltip: '平台与设备：${_platformLabel(platform)}',
     compact: compact,
     selected: platform,
     values: platforms,
     active: platform != '全部',
-    labelFor: (value) => value == 'macOS' ? 'Mac' : value,
+    labelFor: _platformLabel,
     optionKey: (value) => ValueKey('platform-option-$value'),
     onSelected: onPlatformChanged,
   );

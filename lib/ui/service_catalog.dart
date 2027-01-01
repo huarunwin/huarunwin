@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/site_models.dart';
+import '../data/site_parser.dart';
 import 'adaptive_dialog.dart';
 import 'airport_price.dart';
 import 'catalog_controls.dart';
@@ -66,6 +67,56 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
   double? _memory, _traffic, _minPrice, _maxPrice;
   bool? _grid;
 
+  String? _pendingSort;
+
+  String _directory(String url) =>
+      Uri.parse(url).path.replaceFirst(RegExp(r'/page/\d+$'), '');
+
+  String _directoryFor(String value) => switch (value) {
+    'monthly' => '/jichang/order/price',
+    'telegram' => '/jichang/order/telegram',
+    _ => '/jichang',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isVps) {
+      _sort = switch (_directory(widget.document.url)) {
+        '/jichang/order/price' => 'monthly',
+        '/jichang/order/telegram' => 'telegram',
+        _ => 'original',
+      };
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ServiceCatalog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final pending = _pendingSort;
+    if (pending == null || widget.switchingDirectory) return;
+    if (_directory(widget.document.url) == _directoryFor(pending)) {
+      _sort = pending;
+      // Telegram cards can carry only a monthly equivalent, without a total.
+      if (_sort == 'telegram') _minPrice = _maxPrice = null;
+    }
+    _pendingSort = null;
+  }
+
+  void _changeSort(String value) {
+    if (!_isVps &&
+        SiteRoutes.airportDirectory(Uri.parse(widget.document.url))) {
+      final path = _directoryFor(value);
+      if (_directory(widget.document.url) != path ||
+          widget.switchingDirectory) {
+        _pendingSort = value;
+        widget.onOpen('${SiteRoutes.origin}$path');
+        return;
+      }
+    }
+    setState(() => _sort = value);
+  }
+
   bool get _isVps => widget.kind == ServiceCatalogKind.vps;
   String get _subject => _isVps ? 'VPS' : '机场';
   String get _prefix => _isVps ? 'vps' : 'airport';
@@ -126,7 +177,8 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
   bool get _hasMemory =>
       _isVps && widget.items.any((item) => item.memory != null);
   bool get _hasTraffic => widget.items.any((item) => item.traffic != null);
-  bool get _hasPrice => widget.items.any((item) => item.price != null);
+  bool get _hasPrice =>
+      _sort != 'telegram' && widget.items.any((item) => item.price != null);
   bool get _hasFilterMenus =>
       _facets.isNotEmpty ||
       _hasMemory ||
@@ -388,8 +440,13 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
         : '已载入 ${widget.items.length} 条';
     final sorts = {
       'original': '综合排序',
+      if (!_isVps &&
+          SiteRoutes.airportDirectory(Uri.parse(widget.document.url))) ...{
+        'monthly': '折算月价从低到高',
+        'telegram': 'TG 人数从高到低',
+      },
       'name': '按名称',
-      if (widget.items.any((item) => item.price != null)) ...{
+      if (_hasPrice || _sort == 'telegram') ...{
         'price': _isVps ? '参考价从低到高' : '金额从低到高',
         'priceDesc': _isVps ? '参考价从高到低' : '金额从高到低',
       },
@@ -404,7 +461,7 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
       active: _sort != 'original',
       values: sorts.keys.toList(),
       labelFor: (value) => sorts[value]!,
-      onSelected: (value) => setState(() => _sort = value),
+      onSelected: _changeSort,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,7 +823,7 @@ class _ServiceCatalogState extends State<ServiceCatalog> {
                           optionKey: (value) =>
                               ValueKey('$_prefix-sort-$value'),
                           active: _sort != 'original',
-                          onChanged: (value) => setState(() => _sort = value),
+                          onChanged: _changeSort,
                         ),
                       ),
                     ),
@@ -1132,9 +1189,18 @@ class _ServiceCard extends StatelessWidget {
     final icon = isVps ? Icons.cloud_outlined : Icons.flight_rounded;
     final period = item.facets['付款周期']?.join(' · ') ?? '';
     final facts = item.facts.entries
-        .where((e) => !{'付款金额', '官方报价', '人民币参考价'}.contains(e.key))
+        .where(
+          (e) => !{
+            '付款金额',
+            '官方报价',
+            '人民币参考价',
+            if (!item.facts.containsKey('付款金额')) '折算月价',
+          }.contains(e.key),
+        )
         .toList();
-    final payment = item.facts[isVps ? '官方报价' : '付款金额'];
+    final payment =
+        item.facts[isVps ? '官方报价' : '付款金额'] ??
+        (item.facts['折算月价'] != null ? '折算 ${item.facts['折算月价']}' : null);
     final referencePrice = isVps ? item.facts['人民币参考价'] : null;
     final emphasizeAirportPrice = !isVps && !usesMobileDesign(context);
     final paymentPrefix = const [
@@ -1144,6 +1210,16 @@ class _ServiceCard extends StatelessWidget {
       '付款金额:',
     ].where((prefix) => payment?.startsWith(prefix) ?? false).firstOrNull;
     final paymentValue = payment?.substring(paymentPrefix?.length ?? 0).trim();
+    final traffic = !isVps && compact
+        ? facts.where((e) => e.key.contains('流量')).firstOrNull
+        : null;
+    final caption = [
+      if (traffic != null)
+        '${traffic.key == '对应月流量' ? '月流量' : traffic.key} ${traffic.value}',
+      if (period.isNotEmpty && (isVps || payment?.contains(period) != true))
+        period,
+      item.subtitle,
+    ].where((s) => s.isNotEmpty).join(' · ');
     final identity = Row(
       children: [
         ClipPath.shape(
@@ -1192,13 +1268,10 @@ class _ServiceCard extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              if (period.isNotEmpty || item.subtitle.isNotEmpty) ...[
+              if (caption.isNotEmpty) ...[
                 SizedBox(height: compact ? 3 : 4),
                 Text(
-                  [
-                    period,
-                    item.subtitle,
-                  ].where((s) => s.isNotEmpty).join(' · '),
+                  caption,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1313,38 +1386,100 @@ class _ServiceCard extends StatelessWidget {
       ],
     );
     if (compact) {
+      final specs = facts.where((e) => e.key != '付款说明' && e != traffic);
+      final specLine = Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          for (final e in specs)
+            Text(
+              '${e.key} ${e.value}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
+      );
+      final note = item.facts['付款说明'];
+      final small = Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: colors.onSurfaceVariant);
       return SurfacePanel(
         child: InkWell(
           onTap: () => onOpen(item.url),
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
               children: [
                 Row(
                   children: [
                     Expanded(child: identity),
-                    const SizedBox(width: 8),
-                    if (item.actions.length == 1)
+                    if (!isVps && payment != null) ...[
+                      const SizedBox(width: 8),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 128),
-                        child: action(item.actions.single),
-                      )
-                    else
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: colors.onSurfaceVariant,
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * .34,
+                        ),
+                        child: Text(
+                          payment,
+                          textAlign: TextAlign.end,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
+                    ],
                   ],
                 ),
-                if (item.summary.isNotEmpty ||
-                    facts.isNotEmpty ||
-                    item.badges.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  details,
-                ],
-                const SizedBox(height: 16),
-                commerce,
+                if (item.summary.isNotEmpty) Text(item.summary, style: small),
+                if (!isVps &&
+                    payment != null &&
+                    (specs.isNotEmpty || item.actions.length == 1))
+                  Row(
+                    children: [
+                      Expanded(child: specLine),
+                      if (item.actions.length == 1)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 112),
+                          child: action(item.actions.single),
+                        ),
+                    ],
+                  )
+                else if (specs.isNotEmpty)
+                  specLine,
+                if (item.badges.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [for (final b in item.badges) Pill(b)],
+                  ),
+                if (isVps || payment == null)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              payment ?? (isVps ? '官方报价未记录' : '付款金额未记录'),
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            if (referencePrice != null)
+                              Text('人民币参考价 $referencePrice', style: small),
+                            if (note != null) Text(note, style: small),
+                          ],
+                        ),
+                      ),
+                      if (item.actions.length == 1)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 128),
+                          child: action(item.actions.single),
+                        ),
+                    ],
+                  ),
+                if (item.actions.length > 1)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: item.actions.map(action).toList(),
+                  ),
               ],
             ),
           ),

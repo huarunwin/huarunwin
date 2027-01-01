@@ -142,10 +142,16 @@ Widget _metricColumn(
 /// the website did not publish keep their status text but stay muted, so a
 /// pending load is still distinguishable from an unrecorded date.
 class UpdateDateMetric extends StatelessWidget {
-  const UpdateDateMetric({super.key, required this.value, this.hasDate = true});
+  const UpdateDateMetric({
+    super.key,
+    required this.value,
+    this.hasDate = true,
+    this.label = '更新日期',
+  });
 
   final String value;
   final bool hasDate;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +167,7 @@ class UpdateDateMetric extends StatelessWidget {
         );
         return _metricColumn(
           context,
-          label: '更新日期',
+          label: label,
           value: value,
           width: width,
           fontSize: tight ? 11.0 : 13.0,
