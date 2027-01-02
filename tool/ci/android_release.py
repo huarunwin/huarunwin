@@ -212,6 +212,10 @@ def package() -> None:
     info = json.loads((ROOT / "build/release/metadata.json").read_text())
     if info["update_channel"] not in {"debug", "release"}:
         raise ValueError("Unknown Android signing channel")
+    # package_local.py uses disposable credentials and a -local.N version.
+    if os.environ.get("GITHUB_ACTIONS") == "true" and (
+            info["update_channel"] != "release" or info["app_version"] != info["build_name"]):
+        raise ValueError("Signed CI packages require the release channel and an unsuffixed version")
     properties = ROOT / "android/key.properties"
     if properties.exists():
         raise ValueError("Refusing to overwrite android/key.properties; use a clean CI checkout")

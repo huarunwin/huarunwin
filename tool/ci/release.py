@@ -1,5 +1,6 @@
 """Release metadata and GitHub publication; no credentials are stored on disk."""
 
+from contextlib import ExitStack
 import hashlib
 from http.client import HTTPException
 import io
@@ -13,6 +14,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+from uuid import uuid4
 import zipfile
 
 from android_release import ABIS, ABI_VERSION_OFFSETS, APPLICATION_ID
@@ -107,10 +109,9 @@ def metadata(env, pubspec, updates):
     ref = env["GITHUB_REF"]
     if ref == "refs/heads/pre":
         tag, pre, version = "pre", True, base[1]
-        app_version = f'{version}-pre.{env["GITHUB_RUN_NUMBER"]}'
     elif ref.startswith("refs/tags/") and ref != "refs/tags/pre":
         tag = ref.removeprefix("refs/tags/")
-        app_version = version = tag_version(tag)
+        version = tag_version(tag)
         pre = False
     else:
         raise ValueError("Only refs/heads/pre and formal version tags can be released")
@@ -118,15 +119,13 @@ def metadata(env, pubspec, updates):
     number = env["GITHUB_RUN_NUMBER"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not number.isdecimal() or int(number) < 1:
         raise ValueError("Invalid GitHub build identity")
-    # Pre-release versions include the run number; reruns keep the same names.
-    # The source commit and build record remain in the release notes.
-    stem = f"HuarunWin-{app_version}"
-    channel = "debug" if pre else "release"
-    changes = validate_hub_changelog(updates, app_version, channel=channel, required=not pre)
+    # The rolling tag controls publication only. All packages use the same
+    # version, signing identity and update channel as the matching formal tag.
+    stem = f"HuarunWin-{version}"
+    changes = validate_hub_changelog(updates, version, required=not pre)
     return dict(tag=tag, prerelease=pre, sha=sha, build_name=version,
-                build_number=number, asset_stem=stem, app_version=app_version,
-                version=app_version if pre else tag,
-                changes=changes, update_channel=channel,
+                build_number=number, asset_stem=stem, app_version=version,
+                version=f"v{version}", changes=changes, update_channel="release",
                 assets=[f"{stem}-{suffix}" for suffix in PACKAGES]
                 + [f"{stem}.sha256"])
 
@@ -272,8 +271,8 @@ def file_digest(path):
         return sha256_of(stream)
 
 
-def verify_upload(asset, path):
-    if (asset.get("name") != path.name or asset.get("size") != path.stat().st_size
+def verify_upload(asset, path, upload_name):
+    if (asset.get("name") != upload_name or asset.get("size") != path.stat().st_size
             or asset.get("state") != "uploaded"):
         raise ValueError(f"GitHub did not accept the complete asset: {path.name}")
     digest = file_digest(path)
@@ -322,7 +321,7 @@ def verify_client_source(repo, sha):
 
 
 def verify_preview_downloads(run_url, digests):
-    # A published pre release can serve both sets of versioned filenames.
+    # Same-version replacements are verified under temporary names first.
     # Keep the last working tag and links until every new file is readable.
     project = run_url.split("/actions/runs/", 1)[0]
     for name, digest in digests.items():
@@ -449,9 +448,11 @@ def publish(api, info, directory, run_url):
         })
     endpoint = f'/releases/{release["id"]}'
     old_assets = release.get("assets", [])
-    uploaded = []
-    try:
-        existing_names = {asset["name"] for asset in old_assets}
+    with ExitStack() as rollback:
+        if created:
+            rollback.callback(api.request, "DELETE", endpoint)
+        existing = {asset["name"]: asset for asset in old_assets}
+        existing_names = set(existing)
         body = release.get("body") or ""
         if info["tag"] != "pre" and not release.get("draft"):
             if info["sha"] not in body:
@@ -461,7 +462,7 @@ def publish(api, info, directory, run_url):
             print("This version is already published; retaining its packages and release notes.")
             return True
         if (set(info["assets"]).issubset(existing_names) and not release.get("draft")
-                and run_url in body and info["sha"] in body):
+                and re.search(re.escape(run_url) + r"(?![0-9])", body) and info["sha"] in body):
             obsolete = [asset for asset in old_assets if asset["name"] not in info["assets"]]
             if obsolete:
                 verify_preview_downloads(run_url, {p.name: file_digest(p) for p in paths})
@@ -471,38 +472,68 @@ def publish(api, info, directory, run_url):
                     api.request("DELETE", f'/releases/assets/{asset["id"]}')
             print("This build is already published.")
             return True
-        if existing_names.intersection(info["assets"]):
+        rolling = info["tag"] == "pre" and not created and not release.get("draft")
+        if rolling and info["sha"] in body:
+            previous = re.search(r"/actions/runs/([0-9]+)\)", body)
+            if previous:
+                run = api.request("GET", f"/actions/runs/{previous[1]}")
+                if run["run_number"] > int(info["build_number"]):
+                    print("A newer build of this commit is already published.")
+                    return False
+        conflicts = existing_names.intersection(info["assets"])
+        if conflicts and not rolling:
             raise ValueError("Incomplete release with conflicting assets; inspect it before retrying")
+
+        # GitHub requires unique filenames within each release. Keep all old
+        # assets live while uploading and checking the new set anonymously.
+        nonce = uuid4().hex
+        upload = release["upload_url"].split("{", 1)[0]
         uploaded_digests = {}
+        replacements = []
         for path in paths:
-            upload = release["upload_url"].split("{", 1)[0]
-            asset = api.request("POST", upload + "?" + urlencode({"name": path.name}), asset=path)
-            uploaded.append(asset["id"])
-            uploaded_digests[path.name] = verify_upload(asset, path)
-        if info["tag"] == "pre" and not created and not release.get("draft"):
+            name = path.name
+            staged = f"upload-{nonce}-{name}" if name in conflicts else name
+            asset = api.request("POST", upload + "?" + urlencode({"name": staged}), asset=path)
+            if not created:
+                rollback.callback(api.request, "DELETE", f'/releases/assets/{asset["id"]}')
+            uploaded_digests[staged] = verify_upload(asset, path, staged)
+            if staged != name:
+                replacements.append((name, staged, asset["id"]))
+        if rolling:
             verify_preview_downloads(run_url, uploaded_digests)
         if current_commit(api, info["tag"]) != info["sha"]:
             raise ValueError("Source changed during upload; previous release retained")
-    except Exception:
-        # New uploads may fail, but the last published build remains available.
-        if created:
-            api.request("DELETE", endpoint)
-        else:
-            for asset_id in uploaded:
-                api.request("DELETE", f"/releases/assets/{asset_id}")
-        raise
 
-    if info["tag"] == "pre":
-        ref = api.request("GET", "/git/ref/tags/pre", missing_ok=True)
-        if ref:
-            api.request("PATCH", "/git/refs/tags/pre", {"sha": info["sha"], "force": True})
-        else:
-            api.request("POST", "/git/refs", {"ref": "refs/tags/pre", "sha": info["sha"]})
-    api.request("PATCH", endpoint, {
-        "name": "预发布 · " + info["version"] if info["tag"] == "pre" else info["tag"],
-        "body": release_notes(info, run_url), "draft": False, "prerelease": info["prerelease"],
-        "make_latest": "false" if info["prerelease"] else "legacy",
-    })
+        # Swap each pair in turn, checksums last. Reverse completed renames on
+        # failure before discarding staged uploads. Old IDs survive until commit.
+        for name, staged, new_id in replacements:
+            old_url = f'/releases/assets/{existing[name]["id"]}'
+            new_url = f"/releases/assets/{new_id}"
+            api.request("PATCH", old_url, {"name": f"previous-{nonce}-{name}"})
+            rollback.callback(api.request, "PATCH", old_url, {"name": name})
+            api.request("PATCH", new_url, {"name": name})
+            rollback.callback(api.request, "PATCH", new_url, {"name": staged})
+        if replacements:
+            verify_preview_downloads(run_url, {name: uploaded_digests[staged]
+                                               for name, staged, _ in replacements})
+            if current_commit(api, "pre") != info["sha"]:
+                raise ValueError("Source advanced during preview replacement")
+
+        if info["tag"] == "pre":
+            ref = api.request("GET", "/git/ref/tags/pre", missing_ok=True)
+            if ref:
+                api.request("PATCH", "/git/refs/tags/pre", {"sha": info["sha"], "force": True})
+                rollback.callback(api.request, "PATCH", "/git/refs/tags/pre",
+                                  {"sha": ref["object"]["sha"], "force": True})
+            else:
+                api.request("POST", "/git/refs", {"ref": "refs/tags/pre", "sha": info["sha"]})
+                rollback.callback(api.request, "DELETE", "/git/refs/tags/pre")
+        api.request("PATCH", endpoint, {
+            "name": info["version"], "body": release_notes(info, run_url),
+            "draft": False, "prerelease": info["prerelease"],
+            "make_latest": "false" if info["prerelease"] else "legacy",
+        })
+        rollback.pop_all()
     # Remove obsolete packages only after the new build has been published.
     for asset in old_assets:
         api.request("DELETE", f'/releases/assets/{asset["id"]}')
@@ -531,7 +562,6 @@ def main():
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 for key in ("build_name", "build_number", "asset_stem", "update_channel"):
                     output.write(f"{key}={info[key]}\n")
-                output.write(f'android_signing_prefix=ANDROID_{info["update_channel"].upper()}\n')
         print(f'Release: {info["tag"]}; version: {info["version"]}; native version: {info["build_name"]}')
     elif command == "publish":
         info = json.loads((OUTPUT / "metadata.json").read_text())

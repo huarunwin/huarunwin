@@ -320,7 +320,7 @@ jobs:
   android:
     name: Android signed APKs
     needs: android-core
-    if: github.event_name != 'pull_request'
+    if: *release-eligible
     runs-on: *local-linux
     timeout-minutes: 90
     defaults: *android-defaults
@@ -342,17 +342,21 @@ jobs:
       - *android-download
       - *android-extract
       - name: Resolve release version
-        id: android_metadata
         run: python3 tool/ci/release.py metadata
+      - name: Require a protected branch or tag for release signing
+        if: ${{ !github.ref_protected }}
+        run: |
+          echo "::error::Android release signing requires a protected ref"
+          exit 1
       - name: Build and verify signed APKs
         env:
           # Runner temp is also cleared at job boundaries after an interrupted build.
           TMPDIR: ${{ runner.temp }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets[format('{0}_KEYSTORE_BASE64', steps.android_metadata.outputs.android_signing_prefix)] }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets[format('{0}_KEYSTORE_PASSWORD', steps.android_metadata.outputs.android_signing_prefix)] }}
-          ANDROID_KEY_ALIAS: ${{ secrets[format('{0}_KEY_ALIAS', steps.android_metadata.outputs.android_signing_prefix)] }}
-          ANDROID_KEY_PASSWORD: ${{ secrets[format('{0}_KEY_PASSWORD', steps.android_metadata.outputs.android_signing_prefix)] }}
-          ANDROID_SIGNING_CERT_SHA256: ${{ secrets[format('{0}_SIGNING_CERT_SHA256', steps.android_metadata.outputs.android_signing_prefix)] }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_RELEASE_SIGNING_CERT_SHA256 }}
         run: python3 tool/ci/android_release.py
       - name: Check privacy of Android packages
         run: python3 -IB tool/ci/check_privacy.py build/release/packages

@@ -26,10 +26,12 @@ git push origin refs/remotes/origin/main:refs/heads/pre
 git ls-remote origin refs/heads/pre refs/tags/pre
 ```
 
-预发布与 PR 无需提前准备 Hub 版本日志。支持手动运行预发布分支或正式标签，其他引用不发布。预发布使用独立构建号、`debug` 更新渠道及既有签名身份，不自动修改 Hub 的版本指针。各次构建可以并行，最终发布按完整引用[排队执行](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。上传前和公开下载核验后都检查分支最新提交，过时任务不替换原包。构建或上传核验失败时保留上一版。
+预发布与 PR 无需提前准备 Hub 版本日志。支持手动运行预发布分支或正式标签，其他引用不发布。两者均按正式版打包并使用 `release` 更新渠道。推送预发布分支不修改 Hub 的版本指针。各次构建可以并行，最终发布按完整引用[排队执行](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。上传前和公开下载核验后都检查分支最新提交，过时任务不替换原包。构建或上传核验失败时保留上一版。
 
 - 产物为 Android `armeabi-v7a`、`arm64-v8a`、`x86_64` 三份 APK，Linux `amd64` 一份 tar.gz，macOS 的 Apple Silicon `arm64`、Intel `amd64` 两份 DMG，Windows `amd64`／`arm64` 各一份安装版 EXE 和便携 ZIP，以及 Android 签名清单、代理依赖源码归档和 SHA-256 校验文件。校验文件覆盖上述全部附件，不另行上传日志 JSON。Linux 包是 Flutter 的可移植 Release bundle，解压后运行 `huarunwin`，需要系统提供 GTK 3、libsecret 等[运行依赖](installation.md#linux-运行与安装)。macOS 当前使用 ad-hoc 签名，尚未配置 Developer ID 签名和 Apple 公证；Windows 尚未配置 Authenticode 签名。各平台实际构建和安装验收状态见[验证记录](verification.md)。
-- Flutter 版本固定读取 `.fvmrc`。预发布名称为 `基础版本-pre.运行序号`，Android `versionName`、Windows 文本版本资源及 Dart 中的版本保留完整预发布标识，Mac 原生版本和 Windows 数字版本字段保持数字格式。内部构建号使用 Actions 的运行序号；Flutter 3.50.3 的 Android 分架构 APK 在该值上分别增加 1000／2000／4000，流水线验证实际版本码，升级 Flutter 时须同时复核此规则。
+- Flutter 版本固定读取 `.fvmrc`。从 2027-01-02 起，`pre` 从 `pubspec.yaml` 取 `X.Y.Z`，正式版从 `vX.Y.Z` 标签取版本。相同版本使用相同的应用名、版本号、附件名和 Release 标题。例如两者均显示 `0.12.0`，标题为 `v0.12.0`，Android ARM64 包为 `HuarunWin-0.12.0-android-arm64-v8a.apk`。只有 GitHub 的标签、预发布标记和构建记录区分发布来源。内部构建号使用 Actions 的运行序号；Flutter 3.50.3 的 Android 分架构 APK 在该值上分别增加 1000／2000／4000，流水线验证实际版本码，升级 Flutter 时须同时复核此规则。
+
+同版本重复发布时，[发布脚本](../tool/ci/release.py) 在原 Release 内用临时名称上传同名附件，核对上传摘要和匿名下载结果后逐个重命名，校验清单最后替换。替换期间下载链接可能短暂不可用。确认最终链接和分支提交后更新标签与说明，再清理旧附件。若切换过程中发生可捕获的错误，脚本尝试恢复原名和标签。强制中断或 GitHub API 故障时需核对构建记录、标签和附件摘要后再重试。正式标签仍保留已发布的原包。
 
 默认首轮检查使用 `macos-15`，托管的 Android 和 Linux 构建、Linux 包烟雾测试与发布任务使用 `ubuntu-24.04`，Mac 构建矩阵分别使用 `macos-15`（Apple Silicon）和 `macos-15-intel`（Intel）。GitHub 镜像提供 Xcode、Python 3、CocoaPods、Homebrew 和 Android SDK；Android 任务另固定 Temurin JDK 17。工作流先校验更新日志，再使用固定提交的 `subosito/flutter-action`，通过 `flutter-version-file: .fvmrc` 安装指定 Flutter SDK；构建脚本核对实际 SDK 版本与 `.fvmrc` 一致后，直接调用 Action 配置的 `flutter`／`dart`。本机继续使用 FVM。预发布和 PR 启用 SDK 与依赖缓存，正式 tag 从干净 SDK 安装开始。Android 编译 Debug 应用及 instrumentation APK，确保 Kotlin、Manifest 和原生测试源码进入编译；此步骤不启动设备或运行 instrumentation 测试。Linux 在 Ubuntu amd64 上编译并校验可运行的 Release bundle，打包成 tar.gz；后续 Ubuntu job 下载该 tar.gz，在 Xvfb 中启动解压后的 `huarunwin`，通过后发布任务才会继续。Mac 两个架构和检查任务可同时启动，各自校验版本后独立构建。打包前核对主程序与安装助手均仅包含目标架构，并验证应用签名；DMG 中提供应用和 Applications 快捷入口，不再生成 Universal 包或 ZIP。发布任务等待检查、Android、Linux、Linux 包烟雾测试、两个 Mac 和两个 Windows 构建全部成功后，合并同次运行的构建附件、生成 SHA-256 并上传 Release。
 
@@ -47,21 +49,21 @@ Windows 托管回退参照 [FlClash 的构建矩阵](https://github.com/chen0820
 
 Android 本地 Debug 构建可通过忽略的 `android/debug-signing.local.properties` 指定固定调试身份，模板见 [`debug-signing.local.properties.example`](../android/debug-signing.local.properties.example)；未配置时使用 Android 默认调试密钥。文件存在但配置无效时明确失败。本地 release 构建使用 `android/key.properties`，模板见 [`key.properties.example`](../android/key.properties.example)，缺失时不回退调试签名。两份配置与密钥、密码均不得提交。
 
-CI 在仓库 Settings → Secrets and variables → Actions 配置两组固定身份。预发布分支的 `debug` 更新渠道使用 `ANDROID_DEBUG_*`，正式 tag 的 `release` 渠道使用 `ANDROID_RELEASE_*`。两种渠道都采用 release 编译优化，签名按更新渠道分别选择；没有回退到另一组的逻辑。
+受保护的 `pre` 和正式版本标签共用正式 Android 签名。只有签名步骤读取以下五项 Actions Secrets。PR、本地调试和普通检查不使用这组凭据。
 
-| Debug Secret | Release Secret | 内容 |
-| --- | --- | --- |
-| `ANDROID_DEBUG_KEYSTORE_BASE64` | `ANDROID_RELEASE_KEYSTORE_BASE64` | 对应 keystore 文件的 Base64 内容，允许换行 |
-| `ANDROID_DEBUG_KEYSTORE_PASSWORD` | `ANDROID_RELEASE_KEYSTORE_PASSWORD` | keystore 密码 |
-| `ANDROID_DEBUG_KEY_ALIAS` | `ANDROID_RELEASE_KEY_ALIAS` | 密钥别名 |
-| `ANDROID_DEBUG_KEY_PASSWORD` | `ANDROID_RELEASE_KEY_PASSWORD` | 私钥密码 |
-| `ANDROID_DEBUG_SIGNING_CERT_SHA256` | `ANDROID_RELEASE_SIGNING_CERT_SHA256` | 该证书的完整 SHA-256 指纹，64 位十六进制或冒号分隔格式 |
+| Release Secret | 内容 |
+| --- | --- |
+| `ANDROID_RELEASE_KEYSTORE_BASE64` | keystore 文件的 Base64 内容，允许换行 |
+| `ANDROID_RELEASE_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_RELEASE_KEY_ALIAS` | 密钥别名 |
+| `ANDROID_RELEASE_KEY_PASSWORD` | 私钥密码 |
+| `ANDROID_RELEASE_SIGNING_CERT_SHA256` | 证书的完整 SHA-256 指纹，64 位十六进制或冒号分隔格式 |
 
-[release.py](../tool/ci/release.py) 从已经核验的发布身份导出签名前缀，工作流仅将该渠道的五项 Secrets 映射到构建脚本的通用环境变量。[android_release.py](../tool/ci/android_release.py) 在临时目录还原密钥、临时创建忽略的 `key.properties`，无论成功或失败都清理自己创建的配置，不覆盖已有本机配置。缺少对应渠道 Secrets 会阻止发布；CI 不生成替代密钥。
+[android_release.py](../tool/ci/android_release.py) 在临时目录还原密钥、临时创建忽略的 `key.properties`，无论成功或失败都清理自己创建的配置，不覆盖已有本机配置。缺少正式签名配置时停止发布。
 
-每份 APK 都须通过 `apksigner verify`、当前渠道的固定证书指纹、应用 ID `win.huarun.huarunwin`、完整版本名称、预期版本码及实际原生库 ABI 检查。正式 `release` 渠道额外拒绝 Android Debug 证书；`debug` 渠道只接受其已配置的精确证书，不接受任意 runner 自动生成的调试身份。公开的 `*-android-signing.json` 记录渠道、文件名、应用身份、版本、证书和文件 SHA-256，供下载者核对；其中没有私钥或密码。这些检查不代替源码与二进制一致性证明或真实覆盖升级验收。
+每份 APK 都须通过 `apksigner verify`、正式版固定证书指纹、应用 ID `win.huarun.huarunwin`、完整版本名称、预期版本码及实际原生库 ABI 检查。所有发布包都拒绝 Android Debug 证书。公开的 `*-android-signing.json` 记录渠道、文件名、应用身份、版本、证书和文件 SHA-256，供下载者核对；其中没有私钥或密码。这些检查不代替源码与二进制一致性证明或真实覆盖升级验收。
 
-2026-10-20 按维护者要求保留现有 Debug 证书身份，另建独立 Release 密钥，并写入仓库的上述 10 项 Actions Secrets，已核对名称齐全。两份 keystore 和仅供本机使用的 `android-signing.json` 密码配置保存在维护者指定的私有目录，权限分别为目录 700、文件 600，并排除 Git 跟踪；实际目录、密码和私钥不写入项目文档。此前 main 渠道已完成 Actions 预发布及实际附件核验；正式 tag 的 Release 身份此前通过本地构建检查，当时尚未执行该渠道的远端发布验收，具体范围见 [验证记录](verification.md)。
+2026-10-20 按维护者要求保留现有 Debug 证书身份，另建独立 Release 密钥，并写入仓库的当时的 10 项 Actions Secrets，已核对名称齐全。两份 keystore 和仅供本机使用的 `android-signing.json` 密码配置保存在维护者指定的私有目录，权限分别为目录 700、文件 600，并排除 Git 跟踪；实际目录、密码和私钥不写入项目文档。此前 main 渠道已完成 Actions 预发布及实际附件核验；正式 tag 的 Release 身份此前通过本地构建检查，当时尚未执行该渠道的远端发布验收，具体范围见 [验证记录](verification.md)。
 
 2026-10-21 正式版本 [v0.3.0](https://github.com/huarunwin/huarunwin/releases/tag/v0.3.0) 已完成全部托管构建及发布任务，11 个公开附件均可匿名完整下载，文件大小与全部摘要核验通过。两种 Mac 包中的应用名均为“华润赢”；Android 正式签名身份与 v0.2.0 一致。此次验证不包含新包启动或真实覆盖升级，完整范围见 [验证记录](verification.md)。
 
@@ -169,15 +171,15 @@ https://raw.githubusercontent.com/huarunwin/huarunwin-hub/main/api/updates.json
 }
 ```
 
-每个渠道仅比较自己的 `publishedVersion` 与本机版本；`null` 表示该渠道暂无更新目标。非空指针必须对应唯一且有非空日志的记录。正式渠道版本使用 `X.Y.Z`；debug 信息随新增正式 tag 同步对应的 `X.Y.Z`，预发布分支仍使用完整版本，如 `0.1.0-pre.42`。版本不带 `v` 或 `+构建号`，不另存日期、tag 或发布序号。Git tag 为 `v0.1.0` 时，这里的版本仍写 `0.1.0`。仅添加高版本日志、不修改指针不会触发更新；删除尚未发布版本的安装包后，应清理失效的显式下载地址，可保留该版本的预备日志。
+每个渠道仅比较自己的 `publishedVersion` 与本机版本；`null` 表示该渠道暂无更新目标。非空指针必须对应唯一且有非空日志的记录。正式渠道版本使用 `X.Y.Z`；debug 信息随新增正式 tag 同步对应的 `X.Y.Z`，预发布分支也使用 `X.Y.Z`。版本不带 `v` 或 `+构建号`，不另存日期、tag 或发布序号。Git tag 为 `v0.1.0` 时，这里的版本仍写 `0.1.0`。仅添加高版本日志、不修改指针不会触发更新；删除尚未发布版本的安装包后，应清理失效的显式下载地址，可保留该版本的预备日志。
 
 每条远端版本记录的 `downloadUrl` 可省略或为 `null`，此时默认使用 `https://github.com/huarunwin/huarunwin/releases/tag/v<version>`，例如 `0.1.0` 对应 `/releases/tag/v0.1.0`。显式配置的绝对 HTTPS 地址优先；空字符串、类型错误或无效地址仍报错，不改用默认地址。点击“前往下载”后读取该确切发布页的真实附件，或使用显式安装包直链；默认规则只生成发布页地址，不构造安装包地址，也不读取 Latest 选择版本。可选 `packages` 继续按平台、架构配置真实直链和 SHA-256，各项安装包的 `downloadUrl` 仍必填。正式和测试渠道独立处理，缺少渠道、发布页或本机安装包时提示失败，不互相回退。格式、身份要求及平台行为见 [客户端自身更新](self-updating.md)。
 
-默认地址保留完整预发布版本，不自动映射到固定 `pre`。当前预发布分支构建发布在 `pre` 标签下，启用 Hub 测试渠道时须用显式版本安装包直链或 `packages` 绑定目标包。旧客户端仍要求顶层 `downloadUrl`，兼容这些版本时应继续提供该字段；省略规则在支持本次解析逻辑的客户端中生效。
+默认地址保留完整预发布版本，不自动映射到固定 `pre`。固定 `pre` 标签及其同名附件会滚动替换，Hub 固定版本记录不要绑定这些链接。旧客户端仍要求顶层 `downloadUrl`，兼容这些版本时应继续提供该字段；省略规则在支持本次解析逻辑的客户端中生效。
 
 下载由现有下载管理器处理，显示进度并支持取消、重试；完成后衔接系统安装或独立桌面更新进程。Android 保留系统覆盖安装确认，macOS／Windows／Linux AppImage 替换前明确确认退出，iOS 使用 App Store／TestFlight。Linux 当前发布的 tar.gz 需下载后完整解压并重新启动，具体步骤见[安装流程](installation.md#linux-运行与安装)。自身更新不提供改包或重签入口，失败保留安装包；关闭更新页后仍可从下载管理继续安装，后台完成下载不会自行安装。此流程与第三方应用的安装助手分开。
 
-本地 Flutter debug 运行默认使用 `debug` 渠道，release/profile 默认使用 `release`。可通过 `--dart-define=HUARUNWIN_UPDATE_CHANNEL=debug` 或 `release` 显式选择；CI 的预发布构建选择 `debug`，正式 tag 选择 `release`，与实际采用的 release 编译优化模式独立。
+本地 Flutter debug 运行默认使用 `debug` 渠道，release/profile 默认使用 `release`。可通过 `--dart-define=HUARUNWIN_UPDATE_CHANNEL=debug` 或 `release` 显式选择；CI 的预发布分支和正式 tag 均选择 `release`。
 
 正式 tag 创建前，先将对应版本的预备日志提交推送到 Hub `main` 的 `release.releases`，例如 tag `v0.1.0` 对应 `version: "0.1.0"` 和非空字符串数组 `changes`。同一次新增 tag 任务必须在 `debug.releases` 新增或更新该版本的唯一记录并补齐非空日志，保留历史记录，将 `debug.publishedVersion` 设置为去掉 tag 的 `v` 前缀后的版本；与正式渠道日志一起提交推送，不等构建完成或另行询问。`release.publishedVersion` 保留原值，正式渠道首次发布前保持 `null`。仅在相邻仓库修改 JSON 不算完成此步骤。
 
@@ -195,7 +197,7 @@ python3 tool/ci/release.py check-tag v0.1.0 &&
 
 构建上传安装包并确认下载地址可匿名访问后，再按正式发布任务范围修改 `release.publishedVersion`。下载地址或 Release 尚未公开时，正式渠道首次发布继续保持 `null`，已有正式版本则保留原指针。debug 指针按新增 tag 同步目标版本，构建完成前可能尚无可下载附件；这只同步更新信息，不改变实际构建渠道、签名身份及安装校验。Hub 同步由执行 tag 任务的代理完成，Actions 本身不跨仓库修改指针，客户端不需要持有 Token。
 
-Hub `api/updates.json` 是客户端日志、发布校验及 Release 说明的唯一数据源，客户端仓库和安装包不再保存独立日志 JSON。正式 Release 说明取 `release.releases` 中与 tag 精确匹配的版本记录，不受发布指针是否已推进影响；预发布说明只取 `debug.releases` 中当前完整预发布版本的记录，尚未准备该记录时省略日志段，不使用正式渠道或基础版本日志。元数据生成及发布时匿名读取 Hub，网络或渠道数据无效时停止发布。正式编译版本取 tag，预发布版本取 `pubspec.yaml` 的基础版本及运行序号；macOS 原生版本保留数字部分，完整版本通过 `--dart-define=HUARUNWIN_VERSION=…` 写入应用。内部构建号不参与更新判断。
+Hub `api/updates.json` 是客户端日志、发布校验及 Release 说明的唯一数据源，客户端仓库和安装包不再保存独立日志 JSON。正式 Release 说明取 `release.releases` 中与 tag 精确匹配的版本记录，不受发布指针是否已推进影响；预发布也读取 `release.releases` 中对应版本的记录，未准备时省略日志段。元数据生成及发布时匿名读取 Hub，网络或渠道数据无效时停止发布。正式编译版本取 tag，预发布版本取 `pubspec.yaml` 的基础版本；macOS 原生版本保留数字部分，完整版本通过 `--dart-define=HUARUNWIN_VERSION=…` 写入应用。内部构建号不参与更新判断。
 
 Release 仅上传安装包、签名清单及其校验文件，不另行上传日志快照。正式版本相同提交且附件完整时，重复发布保留既有附件与说明；已公开版本来源不符或附件不完整时停止并要求检查，改变已发布安装包需使用新版本。客户端不依赖 GitHub Latest。
 
